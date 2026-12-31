@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.2'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.3'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -897,7 +897,8 @@ function dim() {
 }
 
 function tick() {
-  if (!tank || !canvas || !canvas.offsetParent) return;
+  // no boxes means hidden; offsetParent would also be null for a canvas placed fixed, which is very much on screen
+  if (!tank || !canvas || !canvas.getClientRects().length) return;
   step(tank, FRAME_MS / 1000);
   dim();
   draw();

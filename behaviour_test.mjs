@@ -27,7 +27,7 @@ function pond(seed) {
   };
   const context = new Proxy({}, { get: (o, k) => (k in o ? o[k] : reads[k] ?? noop), set: (o, k, v) => ((o[k] = v), true) });
   const canvas = () => ({
-    style: {}, width: W, height: H, offsetParent: {}, parentElement: null, clientWidth: W, clientHeight: H,
+    style: {}, width: W, height: H, offsetParent: null, getClientRects: () => [1], parentElement: null, clientWidth: W, clientHeight: H,
     getContext: () => context, setAttribute: noop, remove: noop, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }),
   });
   const store = {};

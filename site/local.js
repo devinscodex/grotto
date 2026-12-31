@@ -164,6 +164,21 @@ pick.onchange = async () => {
   }
 };
 
+// follows the system's reduced-motion setting until told otherwise
+const motion = document.getElementById('motion');
+const label = () => { motion.textContent = scene.still() ? 'Start swimming' : 'Pause'; };
+motion.onclick = () => {
+  localStorage.setItem('grotto-pond', JSON.stringify({...JSON.parse(localStorage.getItem('grotto-pond') || '{}'), swim: scene.still()}));
+  window.aquarium.set(true);
+  label();
+};
+label();
 window.aquarium.set(true);
+// a first visit brings a creature of one's own; its genome is new, so no two visitors' are alike
+if (localStorage.getItem(KEY) === null) {
+  const species = ['koi', 'hammerhead', 'turtle', 'manta_ray', 'frog', 'jellyfish'];
+  const [first] = (await call('adopt', {species: species[random(species.length)]})).creatures;
+  say.textContent = `${first.name} is yours: ${DEX[first.species].label}, ${first.stage.toLowerCase()}. It grows on the days you visit.`;
+}
 open();
 })();
