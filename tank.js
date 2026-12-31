@@ -1,0 +1,1138 @@
+// The Grotto: a side-view tank on one character grid. Creatures are frames from sprites.txt (SPRITES, added by
+// build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
+// The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
+
+const VERSION = 'v4.2'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const FRAME_MS = 50;
+const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
+const ROW = 14; // px per text line
+const SAVED = 'grotto-pond', ART = 'grotto-art-', LOOK = 'grotto-look';
+const TURN_S = 0.8, RIPPLE_S = 1.2;
+
+// ── sprites ──
+const sheet = {}; // 'koi.4' -> {s0: {rows, mask}, ...}
+for (const block of SPRITES.split(/^@ /m).slice(1)) {
+  const [head, ...lines] = block.split('\n');
+  const [name, frame] = head.split(' ');
+  const cut = lines.indexOf('---');
+  const trim = list => { while (list.length && !list.at(-1).trim()) list.pop(); return list; };
+  const rows = trim(lines.slice(0, cut < 0 ? undefined : cut));
+  (sheet[name] ||= {})[frame] = {rows, mask: cut < 0 ? [] : lines.slice(cut + 1)};
+}
+
+// px per second at pace 1
+const SPEED = {koi: 34, hammerhead: 26, turtle: 20, manta_ray: 24, jellyfish: 7, frog: 16};
+const SPECIES = Object.entries({koi: 'Koi', hammerhead: 'Hammerhead', frog: 'Frog', turtle: 'Green turtle',
+  jellyfish: 'Moon jellyfish', manta_ray: 'Manta ray'}).map(([key, label]) => ({key, label}));
+const ROOTED = {anemone: '#ff9fb2', kelp: '#9db35a', coral: '#ef7f8f'};
+const stagesOf = species => Object.keys(sheet).filter(k => k.startsWith(species + '.')).length;
+const stageOf = spec => Math.min(stagesOf(spec.species) - 1, Math.max(0, Math.floor(spec.stage ?? 9)));
+// eggs, spawn, the polyp on its rock, the unborn manta and everything rooted stay put
+const isStill = spec => spec.species in ROOTED
+  || (spec.stage !== undefined && (spec.species === 'jellyfish' ? spec.stage === 1 : spec.species !== 'hammerhead' && spec.stage <= 0));
+
+// ── colour ──
+// repeatable numbers for one creature, so its markings stay put and no two share them
+function seeded(id) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+const hex = n => Math.round(n).toString(16).padStart(2, '0');
+const mix = (a, b, k) => '#' + [1, 3, 5].map(i => hex(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k)).join('');
+
+const [WHITE, HI, SUMI, ORANGE, GOLD, PLATINUM, TEA, TEA_DARK, BLUE, SKY, NAVY] = Array.from({length: 11}, (_, i) => i);
+// black is lifted so it reads on dark water
+const KOI_TINTS = ['#ffffff', '#ff5232', '#616d85', '#ff9436', '#f4bc2c', '#dfe7ee', '#b8894f', '#8a6436', '#7b98b8', '#b9d6ea', '#4f74a6'];
+
+// a patch: centre and radii, f from snout (0) to tail (1), v from back (-1) to belly (1)
+function patched(base, patches) {
+  return (f, v) => {
+    let tint = base;
+    const rough = 1 + 0.22 * Math.sin(f * 37 + v * 5) * Math.sin(v * 7 - f * 11);
+    for (const [pf, pv, rf, rv, c] of patches) if (((f - pf) / rf) ** 2 + ((v - pv) / rv) ** 2 < rough) tint = c;
+    return tint;
+  };
+}
+// one fish's own placing and sizing of its breed's patches; now and then one is missing
+const own = (r, patches) => {
+  const lost = r() < 0.4 ? 1 + Math.floor(r() * (patches.length - 1)) : -1;
+  return patches.filter((_, i) => i !== lost).map(([f, v, rf, rv, c]) => [f + (r() - 0.5) * 0.13, v + (r() - 0.5) * 0.7, rf * (0.65 + r() * 0.75), rv * (0.7 + r() * 0.6), c]);
+};
+const scales = (f, v) => (Math.floor(f * 15) + Math.floor((v + 2) * 2.6)) & 1;
+// koi breeds: [fin tint, tint at one point of the flank]
+const KOI = {
+  kohaku: r => {
+    const kind = Math.floor(r() * 5), steps = [];
+    const step = (f, v, rf, rv) => steps.push([f, v, rf, rv, HI]);
+    if (kind === 3) for (let i = 0; i < 6; i++) step(0.1 + i * 0.15, i % 2 ? 0.45 : -0.45, 0.11, 0.55);
+    else if (kind === 4) { step(0.08, 0, 0.065, 0.55); step(0.5 + r() * 0.15, r() - 0.5, 0.24, 1); }
+    else for (let i = 0, n = kind + 2; i < n; i++) step(0.09 + (i / n) * 0.82 + r() * 0.05, (r() - 0.5) * (i ? 1.1 : 0.4), (0.3 / n) * (0.8 + r() * 0.45), 0.55 + r() * 0.5);
+    return [WHITE, patched(WHITE, steps)];
+  },
+  sanke: r => [WHITE, patched(WHITE, [...own(r, [[0.11, 0, 0.12, 0.75, HI], [0.46, 0, 0.15, 0.85, HI], [0.78, 0, 0.1, 0.7, HI]]),
+    ...[0.3, 0.45, 0.6, 0.72, 0.86].map((f, i) => [f + r() * 0.09, (i % 2 ? 1 : -1) * (0.15 + r() * 0.6), 0.04 + r() * 0.025, 0.25 + r() * 0.2, SUMI]).filter(() => r() < 0.8)])],
+  showa: r => [SUMI, patched(SUMI, [...own(r, [[0.12, 0.35, 0.13, 0.8, HI], [0.32, -0.55, 0.12, 0.8, WHITE], [0.52, 0.3, 0.14, 0.9, HI], [0.74, -0.3, 0.12, 1, WHITE], [0.9, 0.3, 0.1, 0.8, HI]]),
+    [0.14, r() - 0.5, 0.05, 1, SUMI]])],
+  tancho: r => [WHITE, patched(WHITE, [[0.11 + r() * 0.05, r() * 0.3 - 0.95, 0.1 + r() * 0.045, 0.65 + r() * 0.25, HI]])],
+  asagi: r => {
+    const flank = 0.45 + r() * 0.35, reach = 0.1 + r() * 0.45;
+    return [ORANGE, (f, v) => (f < 0.19 ? (v > flank && f > 0.07 ? ORANGE : SKY) : v > flank && f < 1 - reach ? HI : scales(f, v) ? NAVY : BLUE)];
+  },
+  shusui: r => {
+    const flank = 0.35 + r() * 0.25, every = 7 + Math.floor(r() * 7), gap = r() * 0.5;
+    return [ORANGE, (f, v) => (f > 0.2 && v < -0.4 ? ((f * every) % 1 < 0.75 && !(f > gap + 0.3 && f < gap + 0.45) ? NAVY : BLUE) : v > flank && f > 0.1 ? ORANGE : SKY)];
+  },
+  ogon: r => {
+    const tint = r() < 0.6 ? GOLD : PLATINUM, from = 0.1 + r() * 0.3, to = 0.55 + r() * 0.35;
+    return [tint, (f, v) => (v < -0.5 && f > from && f < to ? (tint === GOLD ? ORANGE : SKY) : tint)];
+  },
+  bekko: r => [WHITE, patched(WHITE, own(r, [0.3, 0.42, 0.55, 0.68, 0.82].map((f, i) => [f, i % 2 ? 0.35 : -0.35, 0.07, 0.48, SUMI])))],
+  utsuri: r => {
+    const tint = r() < 0.65 ? WHITE : HI;
+    return [SUMI, patched(SUMI, own(r, [[0.09, 0.45, 0.14, 0.85, tint], [0.4, -0.45, 0.13, 1, tint], [0.64, 0.5, 0.12, 0.95, tint], [0.86, -0.3, 0.09, 0.9, tint]]))];
+  },
+  // not koi: reef look-alikes on the koi body. Clownfish: three white bands edged dark; blue tang: dark sweep, yellow tail
+  clown: () => [ORANGE, f => {
+    const off = Math.min(Math.abs(f - 0.14), Math.abs(f - 0.46), Math.abs(f - 0.72));
+    return off < 0.06 ? WHITE : off < 0.1 ? SUMI : ORANGE;
+  }],
+  tang: () => [GOLD, (f, v) => (f > 0.74 ? GOLD : f > 0.2 && Math.abs(v + 0.1) < 0.55 - Math.abs(f - 0.48) ? NAVY : BLUE)],
+  chagoi: r => {
+    const from = 0.15 + r() * 0.3, wide = 0.4 + r() * 0.5;
+    return [TEA, (f, v) => (f > from && Math.abs(v) < wide && scales(f, v) ? TEA_DARK : TEA)];
+  },
+  kumonryu: r => [SUMI, patched(SUMI, own(r, [[0.05, 0, 0.09, 0.75, WHITE], [0.38, 0.65, 0.17, 0.7, WHITE], [0.62, -0.6, 0.15, 0.75, WHITE], [0.85, 0.2, 0.08, 0.9, WHITE]]))],
+};
+const BREEDS = Object.keys(KOI).filter(k => k !== 'clown' && k !== 'tang');
+
+// hammerhead shades: [body, belly, fin, mark, eye]
+const SHARKS = {
+  slate: ['#b4c6dc', '#eaf4fb', '#93a8c0', '#66788c', '#ffd166'], silver: ['#d0d8de', '#ffffff', '#adb6bd', '#7d878f', '#ffd166'],
+  bronze: ['#cdbb9e', '#f6efdc', '#ab9a80', '#7e6e5a', '#ffd166'], albino: ['#f1ece4', '#ffffff', '#ead9d4', '#d5a59c', '#e8557a'],
+  leucistic: ['#cfd2cc', '#eef0ea', '#bfc2bc', '#858a83', '#ffd166'], melanistic: ['#626b7e', '#97a1b4', '#525c72', '#39415a', '#ffd166'],
+  xanthic: ['#eaa622', '#fbe08a', '#cc8a16', '#8c5a08', '#ffd166'],
+};
+// [body, belly, fin, accent]
+const SKINS = {
+  turtle: [['#7a9a68', '#e0d29c', '#5d8a66', '#b98a3a'], ['#8a9860', '#e2cc9a', '#6a8c5a', '#c07a40'], ['#5f8a78', '#d2cca0', '#4c7a6c', '#8a8a3c']],
+  jellyfish: [['#8fb4d0', '#e2f0f8', '#8fb4d0', '#d07ac4'], ['#aea0c8', '#ece4f4', '#aea0c8', '#a868d4'], ['#c89ea6', '#f6e6e4', '#c89ea6', '#e06890']],
+  manta_ray: [['#6c7c96', '#eef1f0', '#54688a', '#3c4c68'], ['#7890aa', '#d9e4ea', '#5c7490', '#40566e'], ['#8a7660', '#e2d8c4', '#6e5c48', '#54463a']],
+  frog: [['#7cbc44', '#d6e69a', '#5f9a32', '#2a3d12'], ['#8fb055', '#d8dc9c', '#6f8f3f', '#2f3d1a'], ['#aaaa3c', '#e0da8c', '#8a8a30', '#3a3a12']],
+};
+const pickBy = (spec, list) => list[Math.floor(seeded(spec.id + '#' + (spec.genome?.colours ?? spec.colours ?? ''))() * list.length)];
+
+function sharkMarks(spec) {
+  const rnd = seeded(spec.id + '%');
+  for (let i = 0; i < 3; i++) rnd(); // build, head and tail genes, drawn by the sprite's stage
+  rnd();
+  const marks = ['plain', 'saddles', 'freckles', 'blotches', 'stripe', 'scar'][Math.floor(rnd() * 6)];
+  rnd();
+  const shift = rnd();
+  const test = {
+    plain: () => false,
+    saddles: (s, v) => s > 0.3 && s < 0.75 && (s * 8 + shift) % 1 < 0.34 && v < 0,
+    freckles: (s, v) => ((Math.imul(Math.floor(s * 44) + Math.floor(shift * 997), 73856093) ^ Math.imul(Math.floor(v * 20) + 40, 19349663)) >>> 0) % 100 < 14,
+    blotches: (s, v) => [0.3, 0.48, 0.66].some((at, i) => (s - at - shift * 0.07) ** 2 / 0.004 + (v - (i % 2 ? -0.5 : 0.1)) ** 2 / 0.12 < 1),
+    stripe: (s, v) => s > 0.22 && s < 0.82 && Math.abs(v) < 0.14,
+    scar: (s, v) => s > 0.25 && s < 0.6 && Math.abs(v - (s - 0.42) * 4) < 0.18,
+  };
+  return test[marks];
+}
+
+// colour of one cell of one creature: (code from the mask, s: 0 snout..1 tail, v: -1 top..1 bottom)
+function paintFor(spec, stage) {
+  const {species} = spec;
+  if (species === 'koi') {
+    const name = KOI[spec.variety] ? spec.variety : BREEDS[Math.floor(seeded(spec.id + '^')() * BREEDS.length)];
+    const [fin, at] = KOI[name](seeded(spec.id));
+    const pale = c => (stage === 3 && !spec.nobody ? mix(c, '#a9ae92', 0.2) : c);
+    return (code, s, v) => (code === 'e' ? '#fff2b0' : code === 'a' ? '#d8a84a' : pale(KOI_TINTS[code === 'f' ? fin : at(s, v)]));
+  }
+  if (species === 'hammerhead') {
+    const [body, belly, fin, mark, eye] = SHARKS[spec.variety] ?? SHARKS[['slate', 'silver', 'bronze'][Math.floor(seeded(spec.id + '^')() * 3)]];
+    const marked = sharkMarks(spec);
+    return (code, s, v) => (code === 'e' ? eye : code === 'f' ? fin : code === 'w' ? belly : code === 'a' ? mark : marked(s, v) ? mark : body);
+  }
+  if (species in ROOTED) return () => ROOTED[species];
+  const [body, belly, fin, accent] = pickBy(spec, SKINS[species]);
+  return code => ({e: '#fff2b0', f: fin, w: belly, a: accent})[code] ?? body;
+}
+
+// the size gene of a grown creature: -1 small, 0, 1 big, 2 biggest
+function sizeStep(spec, stage) {
+  const size = spec.genome?.size ?? 1;
+  if (spec.species in ROOTED || stage !== stagesOf(spec.species) - 1) return 0;
+  return size < 0.9 ? -1 : size > 1.5 ? 2 : size > 1.2 ? 1 : 0;
+}
+
+// which drawing that is: koi and sharks have their own, a small one being the young adult's in grown colours
+function drawingFor(species, stage, step) {
+  if (step < 0 && (species === 'koi' || species === 'hammerhead')) return [`${species}.${stage - 1}`, 0];
+  if (step > 0 && sheet[`${species}+.${stage}`]) return [`${species}+.${stage}`, step - 1];
+  return [`${species}.${stage}`, step]; // the rest, and any step left over, by repeating or dropping columns
+}
+
+// each creature's art, chosen one by one and kept in this browser: line (drawn), classic or real
+let chosen = null;
+const choices = () => (chosen ||= JSON.parse(localStorage.getItem(LOOK) || '{}'));
+// read with no value; a name chooses, for this one creature
+function look(id, name) {
+  if (name !== undefined) {
+    const all = choices();
+    if (name === 'line') delete all[id]; else all[id] = name;
+    localStorage.setItem(LOOK, JSON.stringify(all));
+    baked.clear();
+    build();
+  }
+  const saved = choices()[id];
+  return saved === 1 ? 'classic' : saved ?? 'line';
+}
+// a creature that brings its own choice (a host that keeps it for you) wins over this browser's
+function learn(spec) {
+  if (!spec.art || spec.art === look(spec.id)) return;
+  const all = choices();
+  if (spec.art === 'line') delete all[spec.id]; else all[spec.id] = spec.art;
+  localStorage.setItem(LOOK, JSON.stringify(all));
+  baked.clear();
+}
+// Realistic frames: below a young adult the cells are too few to read, so those wear the line drawing
+const realOf = (species, stage) => REAL.art[`${species}.${stage}`];
+// the arts a species has at a life stage
+const looksFor = (species, stage) => ['line', ...(sheet[`${species}~.${stage}`] ? ['classic'] : []), ...(overAt(species, stage) ? ['over'] : []), ...(species === 'hammerhead' ? ['real'] : [])];
+
+// a Classic drawing has one pose: its tail end a row up or down makes the beat
+function wag(rows, lift) {
+  const wide = Math.max(...rows.map(r => r.length)), tail = Math.floor(wide / 4);
+  return Array.from({length: rows.length + 2}, (_, y) =>
+    (rows[y - 1 + lift] ?? '').padEnd(tail).slice(0, tail) + (rows[y - 1] ?? '').slice(tail));
+}
+
+// ── overhead: koi and sharks seen from above, drawn along a spine that bends ──
+const SPINE = 14, CW = 7.8;
+// length in px by life stage; half-width along the body as a share of length, snout 0 .. tail 1
+const OVER = {
+  koi: {len: [0, 0, 70, 125, 180], sway: 0.09, head: 0, fin: 0.14, eye: [0.08, 0.7],
+    half: [[0, 0.04], [0.07, 0.12], [0.22, 0.17], [0.45, 0.17], [0.66, 0.1], [0.82, 0.035], [0.88, 0.04], [1, 0.13]]},
+  hammerhead: {len: [100, 160, 230, 320], sway: 0.07, head: 0.035, fin: 0.18, eye: [0.04, 1],
+    half: [[0, 0.14], [0.03, 0.21], [0.08, 0.19], [0.11, 0.05], [0.3, 0.095], [0.5, 0.08], [0.75, 0.035], [0.92, 0.014], [1, 0.014]]},
+};
+const overAt = (species, stage) => !!OVER[species]?.len[stage];
+function halfWidth(half, s) {
+  let i = 1;
+  while (i < half.length - 1 && half[i][0] < s) i++;
+  const [a, wa] = half[i - 1], [b, wb] = half[i];
+  return wa + (wb - wa) * clamp((s - a) / (b - a), 0, 1);
+}
+// how long this creature is, with its size and length genes
+const overLength = (spec, stage) => OVER[spec.species].len[stage] * [0.82, 1, 1.18, 1.35][sizeStep(spec, stage) + 1] * (1 + 0.12 * ((spec.genome?.shape?.[0] ?? 1) - 1));
+const straightSpine = (x, y, dir, len) => Array.from({length: SPINE}, (_, i) => [x - Math.cos(dir) * (i * len) / (SPINE - 1), y - Math.sin(dir) * (i * len) / (SPINE - 1)]);
+// the glyph that runs the way a line does
+const stroke = (dx, dy) => (Math.abs(dy) < 0.45 * Math.abs(dx) ? '-' : Math.abs(dx) < 0.45 * Math.abs(dy) ? '|' : dx * dy > 0 ? '\\' : '/');
+
+// cells for one fish along `spine` (px, head first); no backgrounds, the outline draws the shape
+function overhead(spec, stage, spine, phase, cw) {
+  const kind = OVER[spec.species], paint = paintFor(spec, stage), shark = spec.species === 'hammerhead';
+  const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.3 : 1;
+  // a point on the body: s along it, v across (-1..1 is inside), with the beat of the tail added
+  const point = (s, v) => {
+    const k = clamp(s * (SPINE - 1), 0, SPINE - 1.001), i = Math.floor(k), [ax, ay] = spine[i], [bx, by] = spine[i + 1];
+    const d = Math.hypot(ax - bx, ay - by) || 1, tx = (ax - bx) / d, ty = (ay - by) / d, over = s * (SPINE - 1) - k;
+    const side = v * halfWidth(kind.half, clamp(s, 0, 1)) * len * girth
+      + len * (kind.sway * s * s * Math.sin(phase - s * 5) + kind.head * (1 - s) ** 4 * Math.sin(phase));
+    return [ax + (bx - ax) * (k - i) - tx * over * (len / (SPINE - 1)) - ty * side, ay + (by - ay) * (k - i) - ty * over * (len / (SPINE - 1)) + tx * side];
+  };
+  const map = new Map();
+  const put = ([px, py], ch, ink) => {
+    const x = Math.floor(px / cw), y = Math.floor(py / ROW);
+    map.set(x + ',' + y, [x, y, ch, ink]);
+  };
+  const line = (a, b, ink) => {
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4) + 1, ch = stroke(b[0] - a[0], b[1] - a[1]);
+    for (let i = 0; i <= n; i++) put([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n], ch, ink);
+  };
+  const steps = Math.ceil(len / 3);
+  for (let i = 1; i < steps; i++) {
+    const s = i / steps, across = Math.ceil((halfWidth(kind.half, s) * len * girth) / 3);
+    for (let j = -across + 1; j < across; j++) put(point(s, j / across), shark && Math.abs(j / across) > 0.45 ? '.' : ':', paint(' ', s, j / across));
+  }
+  // fins: two pectorals that flick, and on a shark the dark ridge of the tall dorsal
+  for (const side of [-1, 1]) {
+    const root = point(0.24, side), back = point(0.34, side), out = point(0.24, side * 2), aft = point(0.45, side);
+    const reach = Math.hypot(out[0] - root[0], out[1] - root[1]) || 1, lean = 0.55 + 0.25 * Math.sin(phase * 1.7 + side);
+    const span = len * kind.fin;
+    const tip = [root[0] + (((out[0] - root[0]) / reach) * (1 - lean * 0.5) + ((aft[0] - root[0]) / (len * 0.21)) * lean) * span,
+      root[1] + (((out[1] - root[1]) / reach) * (1 - lean * 0.5) + ((aft[1] - root[1]) / (len * 0.21)) * lean) * span];
+    line(root, tip, paint('f', 0.3, side));
+    line(tip, back, paint('f', 0.35, side));
+  }
+  if (shark) for (let s = 0.3; s <= 0.52; s += 0.012) put(point(s, 0), '#', mix(paint('f', s, 0), '#1c2b3a', 0.35));
+  // the outline, both flanks and across the snout and tail
+  const ends = shark ? 0.97 : 1;
+  for (const v of [-1, 1]) for (let i = 0; i < steps * ends; i++) {
+    const a = point(i / steps, v), b = point((i + 1) / steps, v);
+    put(a, stroke(b[0] - a[0], b[1] - a[1]), paint(' ', i / steps, v));
+  }
+  line(point(0, -1), point(0, 1), paint(' ', 0, 0));
+  if (shark) for (const v of [-1, 1]) line(point(0.9, 0), point(1.07, v * 5), paint('f', 0.9, 0));
+  else line(point(1, -1), point(0.93, 0), paint('f', 1, 0)), line(point(0.93, 0), point(1, 1), paint('f', 1, 0));
+  if (shark) {
+    // the hammer: a solid bar across the snout with an eye standing out at each end
+    for (const s of [0, 0.035, 0.07]) line(point(s, -1), point(s, 1), paint(' ', s, 0));
+    for (let v = -0.85; v <= 0.85; v += 0.1) put(point(0.035, v), '=', paint(' ', 0.035, v));
+  }
+  for (const v of [-1, 1]) put(point(kind.eye[0], v * kind.eye[1] * (shark ? 1.12 : 1)), '@', paint('e', 0, 0));
+  if (spec.genome?.crest) put(point(0.19, 0), spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
+  if (spec.genome?.tail) put(point(1.12, 0), spec.genome.tail, paint('f', 1, 0));
+
+  const cells = [...map.values()];
+  const left = Math.min(...cells.map(c => c[0])), top = Math.min(...cells.map(c => c[1])), span = [];
+  let width = 0, height = 0;
+  for (const c of cells) {
+    c[0] -= left;
+    c[1] -= top;
+    const row = (span[c[1]] ||= [c[0], c[0]]);
+    row[0] = Math.min(row[0], c[0]);
+    row[1] = Math.max(row[1], c[0]);
+    width = Math.max(width, c[0] + 1);
+    height = Math.max(height, c[1] + 1);
+  }
+  return {cells, span, width, height, left, top};
+}
+
+// ── one frame of one creature, as coloured cells ──
+const MIRROR = {'/': '\\', '\\': '/', '(': ')', ')': '(', '<': '>', '>': '<', '{': '}', '}': '{', '[': ']', ']': '[', '`': "'"};
+const EYE = /[@]/;
+
+// a picture of one's own, kept in this browser as text (see takeDrawing)
+function drawnFrames(species) {
+  const saved = localStorage.getItem(ART + species);
+  return saved?.startsWith('{') ? JSON.parse(saved) : null;
+}
+
+const baked = new Map();
+// cells: [column, row, char, colour]; a blank inside the outline hides what is behind it (colour null)
+function bake(spec, stage, frame, face) {
+  const art = looksFor(spec.species, stage).includes(look(spec.id)) ? look(spec.id) : 'line';
+  if (art === 'over') {
+    const key = ['over', spec.id, stage, frame, face, spec.variety, JSON.stringify(spec.genome)].join('|');
+    if (!baked.has(key)) baked.set(key, overhead(spec, stage, straightSpine(0, 0, face > 0 ? 0 : Math.PI, overLength(spec, stage)), {s0: 1, s2: -1}[frame] ?? 0, CW));
+    return baked.get(key);
+  }
+  const classic = art === 'classic';
+  const real = art === 'real' && realOf(spec.species, stage);
+  const custom = art === 'line' && stage > 0 && drawnFrames(spec.species);
+  const step = sizeStep(spec, stage);
+  const key = [spec.id, spec.species, stage, frame, face, spec.variety, spec.genome?.shape, spec.genome?.tail, spec.genome?.crest, step, art].join('|');
+  let out = baked.get(key);
+  if (out) return out;
+  let rows, mask, inks, bgs;
+  if (custom) ({rows, inks} = custom);
+  const [name, stretch] = classic ? [`${spec.species}~.${stage}`, step] : real ? ['real', step] : drawingFor(spec.species, stage, step);
+  if (real) {
+    // captured frames in their own shading, leaning toward this shark's colour
+    const beat = real[{s0: 0, s2: 2}[frame] ?? 1];
+    const body = paintFor(spec, stage)(' ', 0.5, 0);
+    const colour = k => row => Array.from(row, i => (i < 0 ? null : mix(REAL.palette[i], body, k)));
+    rows = beat.rows;
+    inks = beat.inks.map(colour(0.35));
+    bgs = beat.bgs.map(colour(0.2));
+  } else if (!custom) {
+    const set = sheet[name];
+    ({rows, mask} = set[frame] ?? set.s1 ?? set.s0);
+    if (classic && spec.species !== 'jellyfish') rows = wag(rows, frame === 's0' ? 1 : frame === 's2' ? -1 : 0);
+  }
+  let width = Math.max(...rows.map(r => r.length));
+  const grid = rows.map((r, y) => Array.from({length: width}, (_, x) => [r[x] ?? ' ', mask?.[y]?.[x] ?? ' ', inks?.[y]?.[x], bgs?.[y]?.[x]]));
+  // the length gene: a grown koi or shark is longer by repeating its middle column; so is a size with no drawing
+  const long = (spec.species === 'koi' || spec.species === 'hammerhead') && stage >= 3 ? (spec.genome?.shape?.[0] ?? 1) - 1 : 0;
+  const extra = long + Math.max(0, stretch) * 3;
+  if (stretch < 0 && frame !== 't1') {
+    for (let y = 0; y < grid.length; y++) grid[y] = grid[y].filter((_, x) => x % 6 !== 3);
+    width = grid[0].length;
+  }
+  if (extra > 0 && frame !== 't1') {
+    // stretch at the plainest column near the middle, so no fin or gill gets doubled
+    const edges = x => grid.reduce((n, line) => n + ('|\\/(){}<>@'.includes(line[x][0]) ? 1 : 0), 0);
+    let mid = width >> 1;
+    for (let x = Math.floor(width * 0.3); x < width * 0.7; x++) if (edges(x) < edges(mid)) mid = x;
+    for (const line of grid) line.splice(mid, 0, ...Array.from({length: extra}, () => line[mid]));
+    width += extra;
+  }
+  // no turn frame: foreshorten what there is
+  let cols = grid;
+  if (frame[0] === 't' && !sheet[name]?.[frame]) {
+    const keep = frame === 't0' ? x => x % 3 !== 1 : x => x % 2 === 0;
+    cols = grid.map(line => line.filter((_, x) => keep(x)));
+    width = cols[0].length;
+  }
+  // girth, tail and crest each leave a mark: a doubled plain row, a glyph behind the tail, one above the back
+  const grown = stage >= 2 && !(spec.species in ROOTED) && frame[0] !== 't';
+  if (grown && (spec.genome?.shape?.[1] ?? 1) > 1 && !custom) {
+    const busy = y => cols[y].reduce((n, c) => n + ('@|()'.includes(c[0]) ? 1 : 0), 0);
+    let mid = cols.length >> 1;
+    for (let y = Math.floor(cols.length * 0.3); y < cols.length * 0.7; y++) if (busy(y) < busy(mid)) mid = y;
+    cols = [...cols.slice(0, mid + 1), cols[mid].map(c => [...c]), ...cols.slice(mid + 1)];
+  }
+  if (grown && spec.genome?.crest) {
+    let at = -1, top = cols.length;
+    for (let x = Math.floor(width * 0.4); x < width * 0.75; x++) {
+      const y = cols.findIndex(line => line[x][0] !== ' ');
+      if (y >= 0 && y < top) [at, top] = [x, y];
+    }
+    if (at >= 0) {
+      if (!top) cols = [Array.from({length: width}, () => [' ', ' ']), ...cols], top = 1;
+      cols[top - 1][at] = [spec.genome.crest, 'f'];
+    }
+  }
+  if (grown && spec.genome?.tail) {
+    const mid = cols.findIndex((line, y) => y >= (cols.length - 1) >> 1 && line.some(c => c[0] !== ' '));
+    cols = cols.map((line, y) => [[y === mid ? spec.genome.tail : ' ', y === mid ? 'f' : ' '], ...line]);
+    width += 1;
+  }
+  const paint = paintFor(spec, stage);
+  const cells = [], span = [];
+  cols.forEach((line, y) => {
+    const first = line.findIndex(c => c[0] !== ' '), last = line.findLastIndex(c => c[0] !== ' ');
+    if (first < 0) return;
+    for (let x = first; x <= last; x++) {
+      let [ch, code, ink, bg] = line[x];
+      if (EYE.test(ch)) code = 'e';
+      // seen from above, a Classic shark's fins are what sticks out to the sides
+      else if (classic && spec.species === 'hammerhead' && Math.abs(y / Math.max(1, rows.length - 1) - 0.5) > 0.25 && x < width * 0.75) code = 'f';
+      const s = 1 - x / Math.max(1, width - 1), v = (y / Math.max(1, rows.length - 1)) * 2 - 1;
+      const col = face > 0 ? x : width - 1 - x;
+      if (face < 0) ch = MIRROR[ch] ?? ch;
+      cells.push([col, y, ch, ch === ' ' ? null : ink ?? paint(code, s, v), bg]);
+    }
+    span[y] = face > 0 ? [first, last] : [width - 1 - last, width - 1 - first];
+  });
+  out = {cells, span, width, height: cols.length};
+  if (baked.size > 600) baked.clear();
+  baked.set(key, out);
+  return out;
+}
+
+// ── the tank ──
+let watched = null;
+let canvas = null, tank = null, timer = 0, custom = null, pointed = null, debounce = 0, resized = null, themed = null;
+const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function settings() {
+  try { return {off: [], glow: 65, ...JSON.parse(localStorage.getItem(SAVED) || '{}')}; } catch { return {off: [], glow: 65}; }
+}
+
+const WATER = {dark: ['#0f4f63', '#08304a', '#051a2a'], light: ['#e4f4f6', '#cbe6ec', '#b4d4dd'],
+  pondDark: ['#0d3b40', '#0a3038', '#07222c'], pondLight: ['#d9eee6', '#cbe4dc', '#bcd8d2']};
+
+// colours on this theme's water; far: how deep in the haze, 0 near .. 1 gone
+function tinter(light) {
+  const seen = new Map();
+  return (colour, far = 0) => {
+    const key = colour + far;
+    let out = seen.get(key);
+    if (!out) {
+      const base = light ? mix(colour, '#0b2430', 0.45) : colour;
+      seen.set(key, (out = far ? mix(base, WATER[light ? 'light' : 'dark'][1], far) : base));
+    }
+    return out;
+  };
+}
+
+// a character grid; later writes cover earlier ones
+function screen(cols, rows) {
+  const chars = new Array(cols * rows), inks = new Array(cols * rows), tints = new Array(cols * rows);
+  return {
+    cols, rows,
+    clear() { chars.fill(' '); inks.fill(null); tints.fill(null); },
+    put(x, y, ch, ink, tint = null) {
+      if (x < 0 || y < 0 || x >= cols || y >= rows) return;
+      tints[y * cols + x] = tint;
+      chars[y * cols + x] = ch;
+      inks[y * cols + x] = ink;
+    },
+    text(x, y, string, ink) {
+      for (let i = 0; i < string.length; i++) if (string[i] !== ' ') this.put(x + i, y, string[i], ink);
+    },
+    // one fillText per run of one colour
+    show(ctx, cw, ch) {
+      for (let i = 0; i < tints.length; i++)
+        if (tints[i]) {
+          ctx.fillStyle = tints[i];
+          ctx.fillRect((i % cols) * cw, Math.floor(i / cols) * ch, cw - 1, ch - 1);
+        }
+      for (let y = 0; y < rows; y++) {
+        let run = '', from = 0, ink = null;
+        const flush = () => { if (ink) { ctx.fillStyle = ink; ctx.fillText(run, from * cw, y * ch + ch / 2); } };
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x, next = inks[i];
+          if (next && next !== ink) { flush(); run = ''; from = x; ink = next; }
+          run += chars[i];
+        }
+        flush();
+      }
+    },
+  };
+}
+
+const ARCH = String.raw`
+                  __.---~~~~---.__
+            _.-~~'#################'~~-._
+        _.-'##########################%%%'-._
+      .'#####%%###########################%%#'.
+     /####%%####.--~~~~~~~~~~~~~--.###########%\
+    /#########.'                   '.###%%######\
+   |####%%###/                       \###########|
+   |########|                         |#####%%###|
+  /##%%#####|                         |##########%\
+ /#########%|                         |%###########\
+/___%%______|                         |______%%_____\
+`.split('\n').slice(1, -1);
+const ROCKS = [String.raw`    __
+ .-'::'-._
+/::;;;;:::\ _
+|:;;##;;::|':\
+`, String.raw`   _.._
+ .':::;'.
+/:;;##;::\
+`, String.raw`  _.---._
+.':::;;:::'.
+`].map(r => r.split('\n').slice(0, -1));
+
+// what never moves: rock, sand and the arch, laid out once for this size
+function scenery(cols, rows, plain) {
+  const rnd = seeded('grotto' + new Date().toDateString());
+  const far = [], near = [], plants = [];
+  const floor = rows - 2;
+  for (let x = 0; x < cols; x++) {
+    near.push([x, rows - 1, '.:;,'[Math.floor(rnd() * 4)], '#8a7650']);
+    if (rnd() < 0.4) near.push([x, floor, ".,_-' "[Math.floor(rnd() * 6)], '#b89c68']);
+    const hill = Math.round(rows * 0.11 * (1 + 0.6 * Math.sin(x / 17) + 0.4 * Math.sin(x / 6.3)));
+    far.push([x, floor - hill + 1, x % 3 ? '.' : '^', '#3f8494']);
+    if (rnd() < 0.05) far.push([x, floor - Math.floor(rnd() * hill), rnd() < 0.5 ? ':' : '.', '#2c6a7c']);
+  }
+  if (plain) return {far: [], near, plants, cover: {x: 0.5, y: 0.9}};
+  const place = (art, x, ink, out) => art.forEach((line, y) => {
+    for (let i = 0; i < line.length; i++) if (line[i] !== ' ') out.push([x + i, floor - art.length + 1 + y, line[i], ink]);
+  });
+  const archAt = Math.max(0, Math.floor(cols * 0.68));
+  // the arch stands on the floor and hides the ridge behind it
+  for (let i = far.length - 1; i >= 0; i--) if (far[i][0] > archAt - 3 && far[i][0] < archAt + 55) far.splice(i, 1);
+  place(ARCH, archAt, '#5f97a2', far);
+  for (let x = 4 + Math.floor(rnd() * 10); x < cols - 14; x += 44 + Math.floor(rnd() * 34)) place(ROCKS[Math.floor(rnd() * 3)], x, '#7d8a86', near);
+  for (let x = 2; x < cols; x += 6 + Math.floor(rnd() * 14))
+    if (x < archAt - 1 || x > archAt + 52)
+    plants.push({x, tall: 2 + Math.floor(rnd() * Math.max(2, rows * 0.11)), pair: ['()', '{}', '/\\', 'Y|'][Math.floor(rnd() * 4)],
+      ink: ['#5fae6e', '#9db35a', '#3f9a8a'][Math.floor(rnd() * 3)], phase: rnd() * 6.3});
+  return {far, near, plants, cover: {x: (archAt + 26) / cols, y: (floor - 3) / rows}};
+}
+
+function newSwimmer(spec, W, H, i, n) {
+  const rnd = seeded(spec.id + '!');
+  const face = i % 2 ? -1 : 1;
+  return {spec, stage: stageOf(spec), // three lanes, filled in turn, so the water starts spread out
+    x: W * (0.12 + 0.76 * ((Math.floor(i / 3) + 0.5 + (i % 3) / 4) / Math.ceil(n / 3))), y: H * (0.17 + 0.25 * (i % 3)),
+    vx: face * 8, vy: 0, face, turn: 0, cool: 0, beat: rnd() * 4, seed: rnd(), z: rnd() * 0.18,
+    temper: ['shy', 'curious', 'lazy', 'bold'].includes(spec.temperament) ? spec.temperament : ['shy', 'curious', 'lazy', 'bold'][Math.floor(rnd() * 4)]};
+}
+
+const REEF = ['><>', '<><'];
+
+function makeTank(width, height, cw, light) {
+  const cols = Math.ceil(width / cw), rows = Math.ceil(height / ROW);
+  const {off} = settings();
+  const land = scenery(cols, rows, off.includes('Scenery'));
+  // nobody's own creatures: a small cast, and a grown hammerhead that simply lives here
+  const list = custom?.filter(c => c.species in ROOTED || SPECIES.some(k => k.key === c.species))
+    ?? ['koi', 'koi', 'koi', 'jellyfish'].map((species, i) => ({id: 'pond' + i, species}));
+  const resident = width < 600 ? [] : [{id: 'resident', species: 'hammerhead', stage: 2, nobody: true},
+    ...['clown', 'tang', 'clown', 'tang'].map((variety, i) => ({id: variety + i, species: 'koi', variety, stage: 3, nobody: true}))];
+  const moving = [...resident, ...list.filter(c => !isStill(c))];
+  const fish = moving.map((spec, i) => newSwimmer(spec, width, height, i, moving.length));
+  // everyone keeps a depth of its own, spread top to bottom in an order its genome and temperament decide
+  const lean = {curious: -0.25, bold: 0, lazy: 0.25, shy: 0.4};
+  const order = f => seeded(f.spec.id + JSON.stringify(f.spec.genome ?? ''))() + lean[f.temper];
+  [...fish].sort((a, b) => order(a) - order(b)).forEach((f, i) => {
+    f.band = 0.17 + 0.64 * ((i + 0.5) / fish.length);
+    f.y = height * f.band;
+  });
+  // the small swim in front of the big, and the farther back the dimmer
+  const long = f => bake(f.spec, f.stage, 's1', 1).width;
+  const longest = Math.max(1, ...fish.map(long));
+  for (const f of fish) f.z = 0.02 + 0.26 * (long(f) / longest) + f.z / 4;
+  const pond = !!settings().above; // seen from above, on a lily pond
+  const resting = list.filter(isStill);
+  const eggs = resting.map((spec, i) => ({spec, stage: stageOf(spec), x: width * (0.08 + (0.84 * (i + 0.2 + 0.6 * seeded(spec.id)())) / resting.length)}));
+  const rnd = seeded('life');
+  return {
+    width, height, cw, light, cols, rows, land, pond, fish, eggs, time: 0, splash: null, ripples: [], tint: tinter(light), grid: screen(cols, rows),
+    // small life that is nobody's: a school, drifting plankton, bubbles
+    school: Array.from({length: width < 700 ? 4 : 7}, (_, i) => ({x: width * 0.3 + rnd() * 90, y: height * 0.3 + rnd() * 50, vx: 20, vy: 0, speed: 20 + rnd() * 14, ink: ['#b9d2e0', '#f2c14e', '#ef7f8f'][i % 3]})),
+    plankton: Array.from({length: Math.min(60, Math.round((width * height) / 18000))}, () => ({x: rnd() * width, y: rnd() * height, phase: rnd() * 6.3, ch: ".'*+:"[Math.floor(rnd() * 5)]})),
+    bubbles: Array.from({length: width < 700 ? 10 : 24}, (_, i) => ({vent: width * [0.12, 0.47, 0.83][i % 3], y: rnd() * height, speed: 18 + rnd() * 24, phase: rnd() * 6.3})),
+  };
+}
+
+const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
+const part = n => n - Math.floor(n);
+
+// where a creature wants to be and how fast, by its temperament
+function mind(t, f) {
+  const {width: W, height: H, time} = t;
+  const cover = {x: t.land.cover.x * W, y: t.land.cover.y * H};
+  const {temper, seed, x, y} = f;
+  if (temper === 'shy') {
+    const from = t.splash;
+    if (from && time < from.until - 3.5 && Math.hypot(x - from.x, y - from.y) < 320) {
+      const d = Math.hypot(x - from.x, y - from.y) || 1;
+      return {goal: {x: clamp(x + ((x - from.x) / d) * 260, W * 0.06, W * 0.94), y: clamp(y + ((y - from.y) / d) * 260, H * 0.08, H * 0.92)}, pace: 2.6, doing: 'bolt'};
+    }
+    // by the rock arch for a while, then along the floor and the glass
+    if (part(time / 50 + seed) < 0.35) return {goal: {x: cover.x, y: H * 0.9}, pace: 0.7, doing: 'hide'};
+    const side = part(time / 70 + seed) < 0.5;
+    return {goal: {x: side ? W * 0.04 : W * 0.96, y: H * 0.9}, pace: 0.8, doing: 'edge'};
+  }
+  if (temper === 'curious') {
+    const focus = pointed ?? (t.splash && time < t.splash.until ? t.splash : null);
+    if (focus) return {goal: {x: focus.x + Math.cos(seed * 6.3) * (35 + seed * 45), y: focus.y + Math.sin(seed * 6.3) * (25 + seed * 30)}, pace: 1.3, doing: 'glass'};
+    const k = Math.floor(time / 16 + seed * 5);
+    return {goal: {x: W * (0.08 + 0.84 * part(seed + k * 0.61)), y: H * (0.12 + 0.66 * part(seed * 7 + k * 0.37))}, pace: 0.9, doing: 'swim'};
+  }
+  if (temper === 'lazy') {
+    const rest = seed < 0.6 ? {x: cover.x + (seed - 0.3) * 200, y: H * 0.88} : {x: W * (0.12 + 0.76 * seed), y: H * 0.85};
+    const there = Math.hypot(x - rest.x, y - rest.y) < 90;
+    return {goal: rest, pace: there ? 0.08 : 0.3, doing: there ? 'rest' : 'swim'};
+  }
+  // bold: straight across the open water and back
+  const leg = Math.floor(time / 26 + seed * 2);
+  return {goal: {x: W * (leg % 2 ? 0.86 : 0.14), y: H * (0.25 + 0.4 * part(seed + leg * 0.37))}, pace: 1.6, doing: 'cross'};
+}
+
+const isOver = (t, f) => overAt(f.spec.species, f.stage) && (t.pond || look(f.spec.id) === 'over');
+
+// seen from above: always moving forward, turning in wide arcs, the body following the head
+function glide(t, f, dt) {
+  const {width: W, height: H} = t;
+  const len = overLength(f.spec, f.stage), shark = f.spec.species === 'hammerhead';
+  f.spine ||= straightSpine(f.x, f.y, (f.dir ??= f.face > 0 ? 0 : Math.PI), len);
+  let {goal, pace, doing} = mind(t, f);
+  if (f.spec.nobody && shark) [goal, pace] = [{x: W * (0.5 + 0.4 * Math.cos(t.time / 19)), y: H * (0.5 + 0.3 * Math.sin(t.time / 19))}, 0.8];
+  else if (doing === 'swim' || doing === 'cross') goal = {x: goal.x, y: f.band * H};
+  f.doing = doing;
+  const speed = (shark ? 30 : 34) * clamp(pace, 0.45, 2.2), radius = len * (shark ? 0.55 : 0.5);
+  const turnTo = a => Math.atan2(Math.sin(a - f.dir), Math.cos(a - f.dir));
+  const far = Math.hypot(goal.x - f.x, goal.y - f.y);
+  let turn = turnTo(Math.atan2(goal.y - f.y, goal.x - f.x));
+  // a goal too close to reach in one arc is passed, not circled
+  if (far < len || (far < radius * 2 && Math.abs(turn) > 1.6)) turn = 0;
+  let koi = 0, hx = 0, hy = 0;
+  if (!shark) for (const o of t.fish) if (o !== f && o.spec.species === 'koi' && o.dir !== undefined) {
+    const d = Math.hypot(o.x - f.x, o.y - f.y);
+    if (d < len * 0.6) turn += turnTo(Math.atan2(f.y - o.y, f.x - o.x)) * 0.3;
+    else if (d < len * 3) koi++, hx += Math.cos(o.dir), hy += Math.sin(o.dir);
+  }
+  if (koi) turn += turnTo(Math.atan2(hy, hx)) * 0.25;
+  // sharks give each other room
+  if (shark) for (const o of t.fish) if (o !== f && o.spec.species === 'hammerhead') {
+    const d = Math.hypot(o.x - f.x, o.y - f.y);
+    if (d < len * 1.3) turn += turnTo(Math.atan2(f.y - o.y, f.x - o.x)) * 1.2 * (1 - d / (len * 1.3));
+  }
+  const edge = Math.min(radius, W * 0.2, H * 0.2);
+  const ahead = [f.x + Math.cos(f.dir) * radius, f.y + Math.sin(f.dir) * radius];
+  if (ahead[0] < edge || ahead[0] > W - edge || ahead[1] < edge || ahead[1] > H - edge) turn = turnTo(Math.atan2(H / 2 - f.y, W / 2 - f.x)) * 2;
+  const most = (speed / radius) * dt * (ahead[0] < 0 || ahead[0] > W || ahead[1] < 0 || ahead[1] > H ? 2 : 1);
+  f.dir += clamp(turn * dt, -most, most);
+  f.x = clamp(f.x + Math.cos(f.dir) * speed * dt, 4, W - 4);
+  f.y = clamp(f.y + Math.sin(f.dir) * speed * dt, 4, H - 4);
+  [f.vx, f.vy, f.face] = [Math.cos(f.dir) * speed, Math.sin(f.dir) * speed, Math.cos(f.dir) >= 0 ? 1 : -1];
+  f.spine[0] = [f.x, f.y];
+  const seg = len / (SPINE - 1);
+  for (let i = 1; i < SPINE; i++) {
+    const [ax, ay] = f.spine[i - 1], [bx, by] = f.spine[i], d = Math.hypot(bx - ax, by - ay) || 1;
+    f.spine[i] = [ax + ((bx - ax) / d) * seg, ay + ((by - ay) / d) * seg];
+  }
+  f.beat += dt * (shark ? 2.2 : 4) * (0.5 + pace / 2);
+}
+
+function swim(t, f, dt) {
+  f.art = null;
+  if (isOver(t, f)) return glide(t, f, dt);
+  f.spine = null;
+  f.dir = undefined;
+  const {width: W, height: H} = t;
+  const pose = bake(f.spec, f.stage, 's1', f.face);
+  const halfW = (pose.width * t.cw) / 2, halfH = (pose.height * ROW) / 2;
+  let {goal, pace, doing} = mind(t, f);
+  if (f.spec.nobody && f.spec.species === 'hammerhead') { // the resident cruises the whole tank, slowly and wide
+    goal = {x: f.face > 0 ? W * 0.94 : W * 0.06, y: H * (f.band + 0.08 * Math.sin(t.time / 23))};
+    pace = 0.8;
+  } else if (doing === 'swim' || doing === 'cross') goal = {x: goal.x, y: f.band * H}; // each keeps its own depth
+  f.doing = doing;
+  // koi keep loosely together, and everyone gives way up or down to whoever is in the way
+  let aside = 0;
+  for (const o of t.fish) {
+    if (o === f) continue;
+    const dx = f.x - o.x, dy = f.y - o.y;
+    const other = bake(o.spec, o.stage, 's1', o.face);
+    const reach = halfH + (other.height * ROW) / 2;
+    if (Math.abs(dx) < halfW + (other.width * t.cw) / 2 && Math.abs(dy) < reach) aside += (dy < 0 || (!dy && f.spec.id < o.spec.id) ? -1 : 1) * (1 - Math.abs(dy) / reach);
+    else if (f.spec.species === 'koi' && o.spec.species === 'koi' && doing === 'swim') goal = {x: goal.x - dx * 0.04, y: goal.y};
+  }
+  const speed = (SPEED[f.spec.species] ?? 20) * pace;
+  const ahead = (goal.x - f.x) * f.face;
+  f.cool -= dt;
+  const atWall = f.face > 0 ? f.x > W - halfW - 6 : f.x < halfW + 6;
+  // a deliberate turn: only at the glass, or when where it wants to be is well behind
+  if (f.turn <= 0 && f.cool <= 0 && (atWall || ahead < -Math.max(60, halfW))) {
+    f.turn = TURN_S;
+    f.cool = TURN_S + 3;
+    f.turned = false;
+  }
+  let want = f.face * speed * clamp(ahead / Math.max(60, halfW), 0.15, 1);
+  if (f.turn > 0) {
+    f.turn -= dt;
+    want = 0;
+    if (!f.turned && f.turn < TURN_S / 2) { f.face = -f.face; f.turned = true; }
+  }
+  f.vx += (want - f.vx) * Math.min(1, dt * 1.8);
+  f.vy += (clamp((goal.y - f.y) * 0.2 + aside * 16, -Math.max(8, speed * 0.35), Math.max(8, speed * 0.35)) - f.vy) * Math.min(1, dt * 1.2);
+  f.x = clamp(f.x + f.vx * dt, halfW, Math.max(halfW, W - halfW));
+  f.y = clamp(f.y + f.vy * dt, ROW * 2 + halfH, Math.max(ROW * 2 + halfH, H - ROW * 2 - halfH));
+  // the tail beats faster the faster it goes
+  f.beat += dt * (1.2 + Math.abs(f.vx) / 16);
+}
+
+function step(t, dt) {
+  t.time += dt;
+  for (const f of t.fish) swim(t, f, dt);
+  for (const r of t.ripples) r.age += dt;
+  while (t.ripples.length && t.ripples[0].age >= RIPPLE_S) t.ripples.shift();
+  const {width: W, height: H, time} = t;
+  for (const p of t.plankton) {
+    p.x += (Math.sin(time * 0.7 + p.phase) * 5) * dt;
+    p.y += (Math.cos(time * 0.5 + p.phase) * 3 - 1) * dt;
+    if (p.y < ROW * 2) p.y = H - ROW * 3;
+  }
+  const cx = t.school.reduce((n, e) => n + e.x, 0) / t.school.length, cy = t.school.reduce((n, e) => n + e.y, 0) / t.school.length;
+  for (const e of t.school) {
+    let food, best = 110;
+    for (const p of t.plankton) {
+      const d = Math.hypot(p.x - e.x, p.y - e.y);
+      if (d < best) [best, food] = [d, p];
+    }
+    // swallowed: another drifts in from an edge
+    if (food && best < 12) Object.assign(food, {x: food.phase < 3 ? 4 : W - 4, y: H * part(food.phase * 7)});
+    let tx = food ? food.x : cx + e.vx * 3, ty = food ? food.y : cy + Math.sin(time * 0.3 + e.speed) * 40;
+    for (const o of t.school) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) < 30) [tx, ty] = [tx + (e.x - o.x) * 3, ty + (e.y - o.y) * 3];
+    const d = Math.hypot(tx - e.x, ty - e.y) || 1;
+    e.vx += (((tx - e.x) / d) * e.speed - e.vx) * dt * 1.5;
+    e.vy += (((ty - e.y) / d) * e.speed * 0.5 - e.vy) * dt * 1.5;
+    if (e.x < 24 || e.x > W - 40) e.vx = Math.abs(e.vx) * (e.x < 24 ? 1 : -1);
+    e.x = clamp(e.x + e.vx * dt, 5, W - 24);
+    e.y = clamp(e.y + e.vy * dt, ROW * 2, H - ROW * 4);
+  }
+  for (const b of t.bubbles) {
+    b.y -= b.speed * dt;
+    if (b.y < ROW) b.y = H - ROW * 2;
+  }
+}
+
+const BEAT = ['s0', 's1', 's2', 's1'];
+
+// where a swimmer's frame sits on the grid: top-left cell, and the lift of each column as it pitches
+function pose(t, f) {
+  if (isOver(t, f)) {
+    f.spine ||= straightSpine(f.x, f.y, (f.dir ??= f.face > 0 ? 0 : Math.PI), overLength(f.spec, f.stage));
+    f.art ||= overhead(f.spec, f.stage, f.spine, f.beat, t.cw);
+    return {art: f.art, left: f.art.left, top: f.art.top, lift: () => 0};
+  }
+  const turning = f.turn > 0;
+  const frame = turning ? (Math.abs(f.turn - TURN_S / 2) < TURN_S / 6 ? 't1' : 't0') : BEAT[Math.floor(f.beat) % 4];
+  const art = bake(f.spec, f.stage, frame, f.face);
+  const left = Math.round(f.x / t.cw - art.width / 2), top = Math.round(f.y / ROW - art.height / 2);
+  const slope = f.spec.species === 'jellyfish' ? 0 : clamp(f.vy / Math.max(Math.abs(f.vx), 14), -0.1, 0.1) * (t.cw / ROW);
+  // a little pitch only: more shears the drawing apart
+  const lift = x => Math.round((x - art.width / 2) * f.face * slope);
+  return {art, left, top, lift};
+}
+
+function stillPose(t, e) {
+  const art = bake(e.spec, e.stage, Math.floor(t.time * 1.3 + e.x) % 2 ? 's1' : 's0', 1);
+  return {art, left: Math.round(e.x / t.cw - art.width / 2), top: t.rows - 1 - art.height, lift: () => 0};
+}
+
+function put(t, {art, left, top, lift}, far) {
+  for (const [x, y, ch, ink, bg] of art.cells) t.grid.put(left + x, top + y + lift(x), ch, ink && t.tint(ink, far), bg && t.tint(bg, far));
+}
+
+// where the two sucker fish are on the grid
+const suckers = t => [0.3, 0.75].map((at, i) => ({x: Math.round(t.cols * (at + Math.sin(t.time * 0.02 + i * 3) * 0.12)), y: t.rows - 3, way: Math.cos(t.time * 0.02 + i * 3) >= 0}));
+
+// lily pads on the pond, each with its notch: [across, down, size]
+const PADS_AT = [[0.1, 0.16, 2], [0.86, 0.22, 1], [0.78, 0.8, 2], [0.18, 0.74, 1]];
+const PAD = [['  _.--._', ' /      \\', '(   >----)', " \\      /", "  '-..-'"], [' .--.', '(  >-)', " '--'"]];
+function lilies(t) {
+  for (const [ax, ay, size] of PADS_AT)
+    PAD[size === 2 ? 0 : 1].forEach((line, y) => t.grid.text(Math.round(t.cols * ax) - 4, Math.round(t.rows * ay) + y, line, t.tint('#6fbf73', 0.05)));
+}
+
+function compose(t) {
+  const {grid, cols, rows, time, tint, land, light} = t;
+  grid.clear();
+  const night = !light && (new Date().getHours() >= 19 || new Date().getHours() < 7);
+  // light falling from the surface, fading with depth
+  if (!light && !t.pond)
+    for (let n = 0; n < 5; n++) {
+      const top = cols * (n + 0.3) / 5 + Math.sin(time * 0.2 + n * 2.1) * 5;
+      for (let y = 2; y < rows * 0.7; y++)
+        if ((y + n) % 2 === 0 || y < rows * 0.25)
+          grid.put(Math.round(top - y * 0.45), y, y < rows * 0.25 ? ':' : '.', tint('#8fe0ee', y < rows * 0.25 ? 0.55 : y < rows * 0.45 ? 0.7 : 0.82));
+    }
+  if (!t.pond) {
+    // far things drift a little against the near ones
+    const drift = Math.round(Math.sin(time * 0.05) * 3);
+    for (const [x, y, ch, ink] of land.far) grid.put(x + drift, y, ch, tint(ink, 0.45));
+    for (let x = 0; x < cols; x++) {
+      // a long swell with a short chop on it; crests stand a row higher and catch the light
+      const wave = 0.7 * Math.sin(x * 0.17 - time * 1.1) + 0.3 * Math.sin(x * 0.41 + time * 0.9);
+      grid.put(x, wave > 0.35 ? 0 : 1, wave > 0.7 ? '~' : wave > -0.3 ? '-' : '_', tint('#bff2fa', wave > 0.7 ? 0 : 0.45));
+      if (wave > 0.85 && (x + Math.floor(time * 3)) % 9 === 0) grid.put(x, 1, "*", tint('#ffffff', 0.2));
+    }
+  }
+  if (!t.pond) {
+    for (const b of t.bubbles)
+      grid.put(Math.round((b.vent + Math.sin(time * 2 + b.phase) * 6) / t.cw), Math.round(b.y / ROW), '.oO'[Math.floor(b.phase) % 3], tint('#c8f4ff', 0.35));
+    for (const [x, y, ch, ink] of land.near) grid.put(x, y, ch, tint(ink, 0.2));
+    for (const p of land.plants)
+      for (let i = 0; i < p.tall; i++) {
+        const lean = Math.round(Math.sin(time * 0.9 + p.phase + i * 0.4) * i * 0.18);
+        grid.put(p.x + lean, rows - 2 - i, p.pair[(i + Math.floor(time * 0.8 + p.phase)) & 1], tint(p.ink, 0.2));
+      }
+  }
+  for (const p of t.plankton) {
+    const glows = night && p.phase < 2.5;
+    grid.put(Math.round(p.x / t.cw), Math.round(p.y / ROW), p.ch, glows ? '#7ff6e8' : tint('#9fc4c8', 0.45));
+  }
+  if (!t.pond) {
+    // sucker fish graze along the floor: crawl, stop, crawl
+    for (const s of suckers(t)) grid.text(s.x, s.y, s.way ? '>=##(o' : 'o)##=<', tint('#c3d67a', 0.1));
+  }
+  for (const e of t.school) grid.text(Math.round(e.x / t.cw) - 1, Math.round(e.y / ROW), REEF[e.vx >= 0 ? 0 : 1], tint(e.ink, 0.15));
+  // the far ones first
+  const near = [...t.fish].sort((a, b) => b.z - a.z);
+  // on the pond each fish casts a soft shadow on the bed
+  if (t.pond) for (const f of near) {
+    const {art, left, top, lift} = pose(t, f);
+    for (const [x, y] of art.cells) if ((x + y) % 3 === 0) grid.put(left + x + 2, top + y + lift(x) + 1, '.', tint('#02121a', 0.2));
+  }
+  for (const f of near) put(t, pose(t, f), f.z);
+  // brackets round the one being watched
+  const eye = t.fish.find(f => f.spec.id === watched);
+  if (eye) {
+    const {art, left, top} = pose(t, eye), mid = top + (art.height >> 1);
+    grid.put(left - 2, mid, '[', tint('#ffe58a', 0));
+    grid.put(left + art.width + 1, mid, ']', tint('#ffe58a', 0));
+  }
+  for (const e of t.eggs) put(t, stillPose(t, e), 0.05);
+  if (t.pond) lilies(t);
+  // a tap: a small ring of characters, widening as it fades
+  for (const r of t.ripples) {
+    const x = Math.round(r.x / t.cw), y = Math.round(r.y / ROW), wide = 1 + Math.floor(r.age * 4);
+    const ink = tint('#cdf2fa', r.age / RIPPLE_S / 1.4);
+    grid.put(x - wide, y, '(', ink);
+    grid.put(x + wide, y, ')', ink);
+  }
+}
+
+function draw() {
+  if (!canvas || !tank) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = scale();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const water = ctx.createLinearGradient(0, 0, 0, tank.height);
+  WATER[tank.pond ? (tank.light ? 'pondLight' : 'pondDark') : tank.light ? 'light' : 'dark'].forEach((c, i) => water.addColorStop(i / 2, c));
+  ctx.fillStyle = water;
+  ctx.fillRect(0, 0, tank.width, tank.height);
+  compose(tank);
+  ctx.font = FONT;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  tank.grid.show(ctx, tank.cw, ROW);
+}
+
+const scale = () => Math.min(window.devicePixelRatio || 1, 2);
+
+function build() {
+  if (!canvas) return;
+  // swim above the composer, not under it
+  const composer = canvas.parentElement?.querySelector('.inputbar')?.offsetHeight ?? 0;
+  canvas.style.height = `calc(100% - ${composer}px)`;
+  const {width, height} = canvas.getBoundingClientRect();
+  if (width < 300 || height < 200) return void (tank = null);
+  canvas.width = Math.round(width * scale());
+  canvas.height = Math.round(height * scale());
+  const ctx = canvas.getContext('2d');
+  ctx.font = FONT;
+  const before = tank;
+  baked.clear();
+  tank = makeTank(width, height, ctx.measureText('M').width, (document.body.dataset.theme || '').endsWith('-light'));
+  // whoever was already in the water stays where it was
+  for (const f of tank.fish) {
+    const was = before?.fish.find(o => o.spec.id === f.spec.id);
+    if (was) Object.assign(f, {x: was.x, y: was.y, vx: was.vx, vy: was.vy, face: was.face, dir: was.dir, spine: was.spine});
+  }
+  dim();
+  draw();
+}
+
+// half as bright behind a conversation; full strength in the Grotto, which is for looking at them
+function dim() {
+  const grotto = document.body.classList.contains('grotto-open');
+  const reading = !grotto && !document.getElementById('hero')?.offsetParent;
+  canvas.style.opacity = String(grotto ? 1 : Math.min(1, settings().glow / 80) * (reading ? 0.6 : 1));
+}
+
+function tick() {
+  if (!tank || !canvas || !canvas.offsetParent) return;
+  step(tank, FRAME_MS / 1000);
+  dim();
+  draw();
+}
+
+function run() {
+  clearInterval(timer);
+  timer = 0;
+  if (tank) tank.ripples.length = 0;
+  // the system's reduced-motion setting holds it still until the person asks for movement
+  if (canvas && !document.hidden && (settings().swim ?? !still.matches)) timer = window.setInterval(tick, FRAME_MS);
+}
+
+// the controls under Settings > Appearance > Background
+function manage(on) {
+  const panel = document.getElementById('pondPanel');
+  if (!panel) return;
+  panel.hidden = !on;
+  const now = settings();
+  const change = next => {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), ...next}));
+    build();
+    run();
+  };
+  const make = (tag, props, ...kids) => {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...kids);
+    return e;
+  };
+  const swims = make('input', {type: 'checkbox', checked: now.swim ?? !still.matches});
+  swims.onchange = () => change({swim: swims.checked});
+  const scenic = make('input', {type: 'checkbox', checked: !now.off.includes('Scenery')});
+  scenic.onchange = () => change({off: scenic.checked ? [] : ['Scenery']});
+  const glow = make('input', {type: 'range', min: '8', max: '80', value: String(now.glow)});
+  glow.onchange = () => change({glow: Number(glow.value)});
+  panel.replaceChildren(make('div', {}, make('div', {className: 'l'}, 'Your Grotto'), make('label', {}, swims, ' Moving'), ' ',
+    make('label', {}, scenic, ' Scenery'), ' ', make('label', {}, 'Brightness ', glow)));
+}
+
+function set(on) {
+  manage(on);
+  if (!on) {
+    clearInterval(timer);
+    clearTimeout(debounce);
+    resized?.disconnect();
+    themed?.disconnect();
+    document.removeEventListener('visibilitychange', run);
+    still.removeEventListener('change', run);
+    canvas?.remove();
+    canvas = tank = null;
+    return;
+  }
+  if (canvas) return run();
+  canvas = document.createElement('canvas');
+  canvas.id = 'pondCanvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  // first child of body, so every view in the same grid cell paints over it
+  document.body.prepend(canvas);
+  resized = new ResizeObserver(() => {
+    clearTimeout(debounce);
+    debounce = window.setTimeout(build, 250);
+  });
+  resized.observe(canvas);
+  themed = new MutationObserver(build);
+  themed.observe(document.body, {attributes: true, attributeFilter: ['data-theme']});
+  document.addEventListener('visibilitychange', run);
+  still.addEventListener('change', run);
+  build();
+  run();
+}
+
+// ── touch: the host owns the pointer and passes client coordinates ──
+function local(clientX, clientY) {
+  if (!canvas || !tank) return null;
+  const r = canvas.getBoundingClientRect();
+  return {x: clientX - r.left, y: clientY - r.top};
+}
+
+// id of the creature under the point, topmost first; one's own before the residents
+function at(clientX, clientY) {
+  const p = local(clientX, clientY);
+  if (!p || !custom) return null;
+  const x = Math.floor(p.x / tank.cw), y = Math.floor(p.y / ROW);
+  const under = (spot, id) => {
+    const col = x - spot.left, row = y - spot.top - spot.lift(col);
+    // a cell of grace round the outline, so small ones can be caught
+    for (const k of [row, row - 1, row + 1]) {
+      const span = spot.art.span[k];
+      if (span && col >= span[0] - 1 && col <= span[1] + 1) return id;
+    }
+    return null;
+  };
+  for (const e of tank.eggs) if (under(stillPose(tank, e), e.spec.id)) return e.spec.id;
+  for (const f of [...tank.fish].sort((a, b) => !!a.spec.nobody - !!b.spec.nobody || a.z - b.z)) if (under(pose(tank, f), f.spec.id)) return f.spec.id;
+  // the small life that is nobody's, caught with the same cell of grace
+  const near = (col, row, long) => Math.abs(y - row) <= 1 && x >= col - 1 && x <= col + long;
+  if (tank.school.some(e => near(Math.round(e.x / tank.cw) - 1, Math.round(e.y / ROW), 3))) return 'wild:school';
+  if (!tank.pond && suckers(tank).some(s => near(s.x, s.y, 6))) return 'wild:sucker';
+  if (tank.plankton.some(e => near(Math.round(e.x / tank.cw), Math.round(e.y / ROW), 1))) return 'wild:plankton';
+  return null;
+}
+
+// mark one creature while its watcher looks at it; null lets go
+function focus(id) {
+  watched = id;
+}
+
+// where a creature is and who is closest by, for a note about that one
+function where(id) {
+  const egg = tank?.eggs.find(e => e.spec.id === id), f = tank?.fish.find(o => o.spec.id === id);
+  if (egg) return {place: 'floor', near: ''};
+  if (!f) return null;
+  const depth = f.y / tank.height;
+  let near = '', best = 260;
+  for (const o of tank.fish) {
+    const far = Math.hypot(o.x - f.x, o.y - f.y);
+    if (o !== f && !o.spec.nobody && far < best) [best, near] = [far, o.spec.id];
+  }
+  return {place: depth < 0.34 ? 'top' : depth > 0.66 ? 'floor' : 'middle', near};
+}
+
+// what a resident is, for a host that has no record of it
+function resident(id) {
+  if (id?.startsWith('wild:')) return {id, wild: id.slice(5)};
+  const spec = tank?.fish.find(f => f.spec.nobody && f.spec.id === id)?.spec;
+  return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true} : null;
+}
+
+// read with no value; a boolean switches the whole tank between side view and the pond seen from above
+function above(on) {
+  if (on !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), above: on}));
+    build();
+  }
+  return !!settings().above;
+}
+
+// one creature, large and still, on the caller's canvas (record cards and the dex)
+function portrait(target, spec) {
+  learn(spec);
+  const box = target.getBoundingClientRect();
+  const width = box.width || target.width, height = box.height || target.height;
+  if (!width || !height || !stagesOf(spec.species)) return;
+  target.style.width = `${width}px`;
+  target.style.height = `${height}px`;
+  target.width = Math.round(width * scale());
+  target.height = Math.round(height * scale());
+  const ctx = target.getContext('2d');
+  ctx.setTransform(scale(), 0, 0, scale(), 0, 0);
+  const art = bake(spec, stageOf(spec), 's1', 1);
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  const size = Math.max(6, Math.min(22, (20 * width * 0.92) / (art.width * ctx.measureText('M').width), (height * 0.9) / (art.height * 1.08))) * [0.75, 0.9, 1, 1][sizeStep(spec, stageOf(spec)) + 1];
+  ctx.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const cw = ctx.measureText('M').width, ch = size * 1.08;
+  const left = (width - art.width * cw) / 2, top = (height - art.height * ch) / 2;
+  for (const [x, y, c, ink, bg] of art.cells) {
+    if (bg) {
+      ctx.fillStyle = bg;
+      ctx.fillRect(left + x * cw, top + y * ch, cw - 1, ch - 1);
+    }
+    if (!ink) continue;
+    ctx.fillStyle = ink;
+    ctx.fillText(c, left + x * cw, top + y * ch + ch / 2);
+  }
+}
+
+// what a listed creature is doing right now; null when it is not in view
+function doing(id) {
+  if (!tank || !timer) return null;
+  if (tank.eggs.some(e => e.spec.id === id)) return 'still';
+  return tank.fish.find(f => f.spec.id === id)?.doing ?? null;
+}
+
+function ripple(clientX, clientY) {
+  const p = local(clientX, clientY);
+  if (!p || !timer) return;
+  if (tank.ripples.length >= 6) tank.ripples.shift();
+  tank.ripples.push({x: p.x, y: p.y, age: 0});
+  // shy ones flee for the first 2.5 s, curious ones look for 6
+  tank.splash = {x: p.x, y: p.y, until: tank.time + 6};
+}
+
+function pointer(clientX, clientY) {
+  pointed = clientX === null ? null : local(clientX, clientY);
+}
+
+// ── someone's own drawing of a species: a picture on light paper becomes coloured characters ──
+async function takeDrawing(species, file) {
+  if (!file) localStorage.removeItem(ART + species);
+  else {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((done, fail) => Object.assign(new Image(), {onload() { done(this); }, onerror: fail, src: url}));
+      const cols = 44, lines = Math.max(3, Math.round((cols * img.height) / img.width / 1.8));
+      const c = Object.assign(document.createElement('canvas'), {width: cols, height: lines});
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0, cols, lines);
+      const d = g.getImageData(0, 0, cols, lines).data;
+      const rgb = i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
+      const paper = rgb(0);
+      const blank = i => d[i * 4 + 3] < 60 || rgb(i).every((v, k) => Math.abs(v - paper[k]) < 40);
+      const rows = [], inks = [];
+      for (let y = 0; y < lines; y++) {
+        let row = '';
+        inks.push([]);
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          if (blank(i)) { row += ' '; continue; }
+          const open = (dx, dy) => x + dx < 0 || x + dx >= cols || y + dy < 0 || y + dy >= lines || blank(i + dx + dy * cols);
+          const [r, gr, b] = rgb(i);
+          // the outline draws itself; inside, darker paint takes a denser character
+          row += open(0, -1) ? (open(-1, 0) ? '/' : open(1, 0) ? '\\' : '_') : open(0, 1) ? (open(-1, 0) ? '\\' : open(1, 0) ? '/' : '-')
+            : open(-1, 0) || open(1, 0) ? '|' : '.:-=+*#'[6 - Math.min(6, Math.floor((r + gr + b) / 110))];
+          inks[y][x] = mix('#' + [r, gr, b].map(hex).join(''), '#ffffff', 0.4);
+        }
+        rows.push(row);
+      }
+      if (!rows.some(r => r.trim())) throw new Error('Nothing is left after clearing the paper.');
+      localStorage.setItem(ART + species, JSON.stringify({rows, inks}));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  baked.clear();
+}
+
+// null brings back the default cast
+function populate(list) {
+  custom = list && list.slice();
+  custom?.forEach(learn);
+  build();
+  run();
+}
+
+// the page and the Grotto can each load this file; the first copy keeps the one canvas
+window.aquarium ??= {version: VERSION, set, focus, where, above, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};

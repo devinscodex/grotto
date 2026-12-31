@@ -1,0 +1,683 @@
+{
+ "koi": {
+  "group": "Pondkin",
+  "label": "Koi (ornamental carp)",
+  "latin": "Cyprinus rubrofuscus (often listed as C. carpio)",
+  "tint": "#e8923f",
+  "traits": [
+   "curious",
+   "plant-napper",
+   "comes up to say hello",
+   "likes the shallows"
+  ],
+  "stages": [
+   {
+    "name": "Egg",
+    "at": 0,
+    "fact": "Sticky eggs cling to water plants and hatch in about 2 to 9 days, depending on warmth.",
+    "source": "https://extension.rwfm.tamu.edu/wp-content/uploads/sites/8/2013/09/SRAC-Publication-No.-7201-Species-Profile-Koi-and-Goldfish1.pdf",
+    "move": "still"
+   },
+   {
+    "name": "Larva",
+    "at": 3,
+    "fact": "A new hatchling is about 3 mm long and see-through, with a big yolk sac and no mouth yet.",
+    "source": "https://researcherslinks.com/articles/induced-breeding-embryonic-and-larval-7354"
+   },
+   {
+    "name": "Fry",
+    "at": 10,
+    "fact": "The yolk is gone by about day three and it starts to feed; mixed colours show only at around three weeks.",
+    "source": "https://researcherslinks.com/articles/induced-breeding-embryonic-and-larval-7354"
+   },
+   {
+    "name": "Young koi",
+    "at": 25,
+    "fact": "Koi have two barbels, or whiskers, on each side of the upper jaw.",
+    "source": "http://nas.er.usgs.gov/queries/FactSheet.aspx?speciesID=3294"
+   },
+   {
+    "name": "Adult",
+    "at": 60,
+    "fact": "Koi breed from about age 4 and typically live about 40 years.",
+    "source": "https://nationalzoo.si.edu/animals/japanese-koi"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "Koi can grow up to 3 feet (90 cm) long.",
+    "source": "https://nationalzoo.si.edu/animals/japanese-koi"
+   },
+   "habitat": {
+    "fact": "Wild koi are native to fresh waters around the Black, Caspian and Aral Seas.",
+    "source": "https://nationalzoo.si.edu/animals/japanese-koi"
+   },
+   "diet": {
+    "fact": "Koi are omnivores that eat food found at all depths of the water.",
+    "source": "https://nationalzoo.si.edu/animals/japanese-koi"
+   },
+   "behaviour": {
+    "fact": "Carp are often found in small schools, though larger carp often live alone.",
+    "source": "https://animaldiversity.org/accounts/Cyprinus_carpio/"
+   },
+   "watch": {
+    "fact": "Watch carp suck up bottom mud, spit it out and pick food from it while it floats.",
+    "source": "https://animaldiversity.org/accounts/Cyprinus_carpio/"
+   },
+   "status": {
+    "fact": "IUCN lists Cyprinus rubrofuscus as Least Concern (assessed 2020).",
+    "source": "https://www.fishbase.se/summary/Cyprinus-rubrofuscus"
+   }
+  }
+ },
+ "hammerhead": {
+  "group": "Deeplings",
+  "label": "Scalloped hammerhead",
+  "latin": "Sphyrna lewini",
+  "tint": "#7fa9c9",
+  "traits": [
+   "sociable",
+   "night owl",
+   "looks twice",
+   "wide turner"
+  ],
+  "stages": [
+   {
+    "name": "Pup",
+    "at": 0,
+    "fact": "Born alive, about 43 to 55 cm long, in sheltered bays and estuaries.",
+    "source": "https://www.cms.int/sites/default/files/document/2025-11/cms_cop15_doc.30.2.14_listing-proposal-scalloped-hammerhead-shark_e.pdf"
+   },
+   {
+    "name": "Juvenile",
+    "at": 10,
+    "fact": "Young ones feed mostly on fish and night-active crustaceans.",
+    "source": "https://www.dpird.nsw.gov.au/__data/assets/pdf_file/0007/635551/Primefact-1218-Scalloped-Hammerhead-Shark-Sphyrna-lewini.pdf"
+   },
+   {
+    "name": "Young adult",
+    "at": 30,
+    "fact": "Adults spend most of their time offshore and form schools split by sex.",
+    "source": "https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/scalloped-hammerhead/"
+   },
+   {
+    "name": "Adult",
+    "at": 80,
+    "fact": "Females mature around 13 years and can live to 35.",
+    "source": "https://media.fisheries.noaa.gov/dam-migration/scalloped_hammerhead_5-year_review.pdf"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "Scalloped hammerheads grow up to 11 feet long.",
+    "source": "https://www.fisheries.noaa.gov/species/scalloped-hammerhead-shark"
+   },
+   "habitat": {
+    "fact": "They live in coastal warm temperate and tropical seas worldwide.",
+    "source": "https://www.fisheries.noaa.gov/species/scalloped-hammerhead-shark"
+   },
+   "diet": {
+    "fact": "They feed mainly on bony fish and many invertebrates, plus other sharks and rays.",
+    "source": "https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/scalloped-hammerhead/"
+   },
+   "behaviour": {
+    "fact": "In a 2023 tagging study, adult scalloped hammerheads dived again and again from warm water to below 800 m.",
+    "source": "https://europepmc.org/article/MED/37167384"
+   },
+   "watch": {
+    "fact": "A male may swim into a school in an S shape to signal that he wants to mate.",
+    "source": "https://animaldiversity.org/accounts/Sphyrna_lewini/"
+   },
+   "status": {
+    "fact": "IUCN lists it as Critically Endangered (assessed 2018).",
+    "source": "https://www.fishbase.se/summary/Sphyrna-lewini"
+   }
+  }
+ },
+ "frog": {
+  "group": "Pondkin",
+  "label": "Common frog",
+  "latin": "Rana temporaria",
+  "tint": "#8fc95a",
+  "traits": [
+   "patient",
+   "loves rainy days",
+   "sings in the evening",
+   "lily sitter"
+  ],
+  "stages": [
+   {
+    "name": "Frogspawn",
+    "at": 0,
+    "fact": "A clump often holds up to 2000 eggs, each in clear jelly about 1 cm across.",
+    "source": "https://www.froglife.org/info-advice/amphibians-and-reptiles/common-frog-2",
+    "move": "still"
+   },
+   {
+    "name": "Tadpole",
+    "at": 3,
+    "fact": "A tadpole breathes underwater with gills and starts out eating algae.",
+    "source": "https://www.nhm.ac.uk/discover/frogspawn-tadpoles-and-froglets.html"
+   },
+   {
+    "name": "Legged tadpole",
+    "at": 8,
+    "fact": "Back legs grow first, then front legs, about 16 weeks after hatching.",
+    "source": "https://www.froglife.org/info-advice/amphibians-and-reptiles/common-frog-2",
+    "move": "still"
+   },
+   {
+    "name": "Froglet",
+    "at": 15,
+    "fact": "It leaves the water once its tail is absorbed, usually in early summer.",
+    "source": "https://www.froglife.org/info-advice/amphibians-and-reptiles/common-frog-2"
+   },
+   {
+    "name": "Frog",
+    "at": 30,
+    "fact": "Common frogs are old enough to breed at 2 to 3 years.",
+    "source": "https://www.froglife.org/info-advice/amphibians-and-reptiles/common-frog-2"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "Adult males grow up to 9 cm long and females up to 13 cm.",
+    "source": "https://www.froglife.org/info-advice/amphibians-and-reptiles/common-frog-2"
+   },
+   "habitat": {
+    "fact": "They live in almost any habitat that has suitable breeding ponds nearby.",
+    "source": "https://www.froglife.org/info-advice/amphibians-and-reptiles/common-frog-2"
+   },
+   "diet": {
+    "fact": "Common frogs eat insects, their larvae, woodlice, spiders, snails and worms.",
+    "source": "https://animaldiversity.org/accounts/Rana_temporaria/"
+   },
+   "behaviour": {
+    "fact": "In winter they hibernate, for example in pond mud or under log piles.",
+    "source": "https://www.wildlifetrusts.org/wildlife-explorer/amphibians/common-frog"
+   },
+   "watch": {
+    "fact": "Look out for common frogs sunbathing in shallow water.",
+    "source": "https://www.wildlifetrusts.org/wildlife-explorer/amphibians/common-frog"
+   },
+   "status": {
+    "fact": "IUCN Red List: the common frog is Least Concern (global assessment, June 2020).",
+    "source": "https://www.iucnredlist.org/species/173101508/89705642"
+   }
+  }
+ },
+ "turtle": {
+  "group": "Deeplings",
+  "label": "Green turtle",
+  "latin": "Chelonia mydas",
+  "tint": "#6fc29a",
+  "traits": [
+   "unhurried",
+   "sun basker",
+   "remembers the way",
+   "gentle grazer"
+  ],
+  "stages": [
+   {
+    "name": "Egg",
+    "at": 0,
+    "fact": "The egg is buried on a beach, and the baby crawls out after about 40 to 70 days.",
+    "source": "https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/green-turtle",
+    "move": "still"
+   },
+   {
+    "name": "Hatchling",
+    "at": 5,
+    "fact": "A hatchling heads out to sea and lives among floating mats of seaweed for about 5 to 7 years.",
+    "source": "https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/green-turtle"
+   },
+   {
+    "name": "Juvenile",
+    "at": 20,
+    "fact": "A young turtle moves to shallow water near the shore to look for food such as sea grass and jellies.",
+    "source": "https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/green-turtle"
+   },
+   {
+    "name": "Adult",
+    "at": 65,
+    "fact": "Green turtles are grown up enough to breed somewhere between 16 and 50 years old.",
+    "source": "https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/green-turtle"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "A typical adult green turtle is 3 to 4 feet long and weighs 300 to 350 pounds.",
+    "source": "https://www.fisheries.noaa.gov/species/green-turtle"
+   },
+   "habitat": {
+    "fact": "They nest in over 80 countries and live in the coastal areas of more than 140.",
+    "source": "https://www.fisheries.noaa.gov/species/green-turtle"
+   },
+   "diet": {
+    "fact": "Green turtles mainly eat seagrasses and algae, and sometimes invertebrates.",
+    "source": "https://www.fisheries.noaa.gov/species/green-turtle"
+   },
+   "behaviour": {
+    "fact": "Green turtles can hold their breath for four to seven hours during a dive.",
+    "source": "https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/green-turtle"
+   },
+   "watch": {
+    "fact": "Watch it come to the surface: a green turtle must breathe air.",
+    "source": "https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/green-turtle"
+   },
+   "status": {
+    "fact": "IUCN lists the green turtle globally as Least Concern (2025 assessment).",
+    "source": "https://www.iucnredlist.org/species/4615/285108125"
+   }
+  }
+ },
+ "jellyfish": {
+  "group": "Driftlings",
+  "label": "Moon jellyfish",
+  "latin": "Aurelia aurita",
+  "tint": "#c9b6f2",
+  "traits": [
+   "dreamy",
+   "goes with the flow",
+   "soft glow lover",
+   "quiet company"
+  ],
+  "stages": [
+   {
+    "name": "Planula",
+    "at": 0,
+    "fact": "A tiny swimming larva, called a planula, looks for a hard surface to settle on.",
+    "source": "https://animaldiversity.org/accounts/Aurelia_aurita",
+    "move": "still"
+   },
+   {
+    "name": "Polyp",
+    "at": 6,
+    "fact": "A settled polyp can make more polyps by budding.",
+    "source": "https://animaldiversity.org/accounts/Aurelia_aurita",
+    "move": "still",
+    "group": "Tidekin"
+   },
+   {
+    "name": "Ephyra",
+    "at": 18,
+    "fact": "Polyps release tiny young jellyfish called ephyrae, which feed on plankton.",
+    "source": "https://www.marlin.ac.uk/species/detail/2089"
+   },
+   {
+    "name": "Medusa",
+    "at": 40,
+    "fact": "Young moon jellies often reach grown-up size at about 3 months, but some take up to two years.",
+    "source": "https://www.marlin.ac.uk/species/detail/2089"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "Moon jellies usually grow to about 25 cm across but can reach 40 cm.",
+    "source": "https://www.marlin.ac.uk/species/detail/2089"
+   },
+   "habitat": {
+    "fact": "Moon jellies drift in open water and also occur up estuaries and into harbours.",
+    "source": "https://www.marlin.ac.uk/species/detail/2089"
+   },
+   "diet": {
+    "fact": "They feed on plankton, though not only plankton.",
+    "source": "https://www.marlin.ac.uk/species/detail/2089"
+   },
+   "behaviour": {
+    "fact": "Moon jellies have no courtship behaviour and no social structure for mating.",
+    "source": "https://animaldiversity.org/accounts/Aurelia_aurita/"
+   },
+   "watch": {
+    "fact": "Watch its short tentacles sweep food to the sticky mucus on the edge of its bell.",
+    "source": "https://www.montereybayaquarium.org/animals/animals-a-to-z/moon-jelly"
+   },
+   "status": {
+    "fact": "The moon jelly has not been evaluated by the IUCN Red List.",
+    "source": "https://animaldiversity.org/accounts/Aurelia_aurita/"
+   }
+  }
+ },
+ "crab": {
+  "group": "Tidekin",
+  "label": "European green crab",
+  "latin": "Carcinus maenas",
+  "tint": "#b5cc5c",
+  "traits": [
+   "bold",
+   "pebble hider",
+   "sideways thinker",
+   "tidy snacker"
+  ],
+  "stages": [
+   {
+    "name": "Egg",
+    "at": 0,
+    "fact": "The mother carries her eggs in a spongy bunch tucked under her tail flap.",
+    "source": "https://invasions.si.edu/nemesis/panama/species_summary/98734",
+    "art": [
+     " ooo ",
+     "ooooo",
+     " ooo "
+    ],
+    "move": "still"
+   },
+   {
+    "name": "Zoea",
+    "at": 4,
+    "fact": "The eggs hatch into spiny larvae about 1 mm long that drift with the plankton.",
+    "source": "https://invasions.si.edu/nemesis/panama/species_summary/98734",
+    "art": [
+     "   \\    ",
+     "--(o )>-",
+     "   /    "
+    ],
+    "move": "floor",
+    "group": "Driftlings"
+   },
+   {
+    "name": "Megalopa",
+    "at": 10,
+    "fact": "The megalopa has big eyes and can both crawl on the bottom and swim.",
+    "source": "https://invasions.si.edu/nemesis/panama/species_summary/98734",
+    "art": [
+     "      oo ",
+     "~~(###)-<",
+     "   /// "
+    ],
+    "move": "floor"
+   },
+   {
+    "name": "Young crab",
+    "at": 20,
+    "fact": "In good conditions it moults about 10 times in its first year to reach 20 mm across.",
+    "source": "https://www.marlin.ac.uk/species/detail/1497",
+    "art": [
+     " V    V ",
+     " \\(oo)/ ",
+     " /(__)\\ "
+    ],
+    "move": "floor"
+   },
+   {
+    "name": "Adult crab",
+    "at": 45,
+    "fact": "Once grown up, it moults more slowly, probably about once a year.",
+    "source": "https://www.marlin.ac.uk/species/detail/1497",
+    "art": [
+     "  __          __  ",
+     " (  <  o  o  >  ) ",
+     "  \\ \\__|__|__/ /  ",
+     "   \\/        \\/   ",
+     "   /  ______  \\   ",
+     "  //\\//    \\\\/\\\\  "
+    ],
+    "move": "floor"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "A green crab's shell is much broader than long, up to 8 cm across.",
+    "source": "https://www.marlin.ac.uk/species/detail/1497"
+   },
+   "habitat": {
+    "fact": "It lives on all kinds of shore, mostly in shallow water, down to 60 m.",
+    "source": "https://www.marlin.ac.uk/species/detail/1497"
+   },
+   "diet": {
+    "fact": "It is a true omnivore, eating plants, algae, molluscs, arthropods, worms and carrion.",
+    "source": "https://www.marlin.ac.uk/species/detail/1497"
+   },
+   "behaviour": {
+    "fact": "In the Wadden Sea it spends winter in deeper water, inactive and not feeding.",
+    "source": "https://www.marlin.ac.uk/species/detail/1497"
+   },
+   "watch": {
+    "fact": "Its foraging peaks at night around high tide, so watch for it then.",
+    "source": "https://www.marlin.ac.uk/species/detail/1497"
+   },
+   "status": {
+    "fact": "IUCN Red List status of the green crab: Not Evaluated.",
+    "source": "https://animaldiversity.org/accounts/Carcinus_maenas/"
+   }
+  }
+ },
+ "seahorse": {
+  "group": "Tidekin",
+  "label": "Lined seahorse",
+  "latin": "Hippocampus erectus",
+  "tint": "#f2c14e",
+  "traits": [
+   "shy",
+   "holds on tight",
+   "slow dancer",
+   "colour blender"
+  ],
+  "stages": [
+   {
+    "name": "Egg",
+    "at": 0,
+    "fact": "Lined seahorse eggs grow in dad's pouch: 20-21 days (Florida Museum) or about 2 weeks (Chesapeake Bay Program).",
+    "source": "https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/lined-seahorse",
+    "art": [
+     " ooo ",
+     "ooooo",
+     " ooo "
+    ],
+    "move": "still"
+   },
+   {
+    "name": "Newborn",
+    "at": 6,
+    "fact": "The father releases about 100 to 300 tiny, fully formed seahorses from his pouch.",
+    "source": "https://www.chesapeakebay.net/discover/field-guide/entry/lined-seahorse",
+    "art": [
+     " _o> ",
+     "(|   ",
+     " @   "
+    ]
+   },
+   {
+    "name": "Young seahorse",
+    "at": 18,
+    "fact": "Young males grow a brood pouch at about 5 to 7 months old.",
+    "source": "https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/lined-seahorse",
+    "art": [
+     "  ^__  ",
+     "  (o )==",
+     "  / /  ",
+     " ( (   ",
+     "  \\ \\  ",
+     "  @_/  "
+    ]
+   },
+   {
+    "name": "Adult",
+    "at": 40,
+    "fact": "It hides by changing colour and wraps its tail around things to stay very still.",
+    "source": "https://www.chesapeakebay.net/discover/field-guide/entry/lined-seahorse",
+    "art": [
+     "  \\\\\\__      ",
+     "  ( o  \\____ ",
+     "  /   ___====",
+     " >|    \\     ",
+     "  \\     )    ",
+     "   \\   /     ",
+     "  _ ) /      ",
+     " (@__/       "
+    ]
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "The longest lined seahorse reported was 7.5 inches (19 cm).",
+    "source": "https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/lined-seahorse"
+   },
+   "habitat": {
+    "fact": "It often clings to mangroves, seagrass, sponges, corals or floating sargassum.",
+    "source": "https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/lined-seahorse"
+   },
+   "diet": {
+    "fact": "It eats mostly tiny crustaceans, sucking them in through its tubular snout.",
+    "source": "https://www.chesapeakebay.net/discover/field-guide/entry/lined-seahorse"
+   },
+   "behaviour": {
+    "fact": "It hides by changing colour and wrapping its tail around something to stay still.",
+    "source": "https://www.chesapeakebay.net/discover/field-guide/entry/lined-seahorse"
+   },
+   "status": {
+    "fact": "IUCN lists the lined seahorse as Vulnerable (assessed 2016).",
+    "source": "https://www.fishbase.se/summary/Hippocampus-erectus"
+   }
+  }
+ },
+ "axolotl": {
+  "group": "Pondkin",
+  "label": "Axolotl",
+  "latin": "Ambystoma mexicanum",
+  "tint": "#f4a6b8",
+  "traits": [
+   "smiley",
+   "night snacker",
+   "frill wiggler",
+   "good listener"
+  ],
+  "stages": [
+   {
+    "name": "Egg",
+    "at": 0,
+    "fact": "Eggs hatch after about 2 weeks in water at 20 C, though it can take longer.",
+    "source": "https://ielc.libguides.com/sdzg/factsheets/axolotl/reproduction",
+    "art": [
+     " .-. ",
+     "( @ )",
+     " '-' "
+    ],
+    "move": "still"
+   },
+   {
+    "name": "Hatchling",
+    "at": 5,
+    "fact": "A new larva is fed by its yolk sac for about a week.",
+    "source": "https://ielc.libguides.com/sdzg/factsheets/axolotl/reproduction",
+    "art": [
+     "~~~(o>",
+     "   ()  "
+    ],
+    "move": "floor"
+   },
+   {
+    "name": "Young axolotl",
+    "at": 18,
+    "fact": "It keeps its frilly gills and stays living in water its whole life.",
+    "source": "https://www.nhm.ac.uk/discover/axolotls-amphibians-that-never-grow-up.html",
+    "art": [
+     "     \\\\\\    ",
+     "~~~~(___o) ",
+     "    /  ///  "
+    ],
+    "move": "floor"
+   },
+   {
+    "name": "Adult",
+    "at": 45,
+    "fact": "It can regrow lost limbs, and even parts of its brain.",
+    "source": "https://www.nhm.ac.uk/discover/axolotls-amphibians-that-never-grow-up.html",
+    "art": [
+     "            \\\\ | //   ",
+     "   ___       \\\\|//    ",
+     "~~~   \\______(  o o)  ",
+     "~~~___         \\___/  ",
+     "       //--//--//|\\\\  ",
+     "      ^^  ^^  // | \\\\ "
+    ],
+    "move": "floor"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "Axolotls average about 20 cm long but can grow past 30 cm.",
+    "source": "https://animaldiversity.org/accounts/Ambystoma_mexicanum/"
+   },
+   "habitat": {
+    "fact": "Wild axolotls are native to lakes and wetlands in southern Mexico City.",
+    "source": "https://www.nhm.ac.uk/discover/axolotls-amphibians-that-never-grow-up.html"
+   },
+   "diet": {
+    "fact": "They eat molluscs, worms, insect larvae, crustaceans and some small fish.",
+    "source": "https://www.nhm.ac.uk/discover/axolotls-amphibians-that-never-grow-up.html"
+   },
+   "behaviour": {
+    "fact": "Wild axolotls spend much of their time resting on the bottom of lakes and canals.",
+    "source": "https://ielc.libguides.com/sdzg/factsheets/axolotl/behavior"
+   },
+   "watch": {
+    "fact": "Watch it rise now and then to gulp or release air and adjust its buoyancy.",
+    "source": "https://ielc.libguides.com/sdzg/factsheets/axolotl/behavior"
+   },
+   "status": {
+    "fact": "IUCN lists the axolotl as Critically Endangered.",
+    "source": "https://www.nhm.ac.uk/discover/axolotls-amphibians-that-never-grow-up.html"
+   }
+  }
+ },
+ "manta_ray": {
+  "group": "Deeplings",
+  "label": "Giant manta ray",
+  "latin": "Mobula birostris",
+  "tint": "#8fb4d9",
+  "traits": [
+   "loops while feeding",
+   "visits cleaning stations",
+   "usually alone",
+   "long traveller"
+  ],
+  "stages": [
+   {
+    "name": "Unborn pup",
+    "at": 0,
+    "fact": "The egg hatches inside the mother, and the pup is fed there before it is born.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray",
+    "move": "still"
+   },
+   {
+    "name": "Pup",
+    "at": 10,
+    "fact": "Usually one pup is born, only every two to three years.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray"
+   },
+   {
+    "name": "Adult",
+    "at": 60,
+    "fact": "The largest ray in the world, with a wingspan of up to 26 feet; it can live at least 45 years.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray"
+   }
+  ],
+  "notes": {
+   "size": {
+    "fact": "The giant manta is the world's largest ray, with a wingspan of up to 26 feet.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray"
+   },
+   "habitat": {
+    "fact": "It visits productive coasts, ocean island groups and offshore seamounts.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray"
+   },
+   "diet": {
+    "fact": "Giant mantas are filter feeders that eat large quantities of zooplankton.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray"
+   },
+   "behaviour": {
+    "fact": "They tend to be solitary but gather at cleaning sites and to feed and mate.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray"
+   },
+   "watch": {
+    "fact": "Watch a feeding manta barrel roll, somersaulting over and over.",
+    "source": "https://www.fisheries.noaa.gov/species/giant-manta-ray"
+   },
+   "status": {
+    "fact": "IUCN lists the oceanic (giant) manta ray as Endangered.",
+    "source": "https://www.iucnredlist.org/species/198921/214397182"
+   }
+  }
+ }
+}

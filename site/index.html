@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grotto</title>
+<meta name="description" content="A quiet ASCII aquarium of real sea creatures, kept in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='28'%3E%F0%9F%A6%88%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<body data-theme="grotto-dark" class="grotto-open">
+<header>
+  <h1>Grotto</h1>
+  <span id="say" role="status"></span>
+  <button id="export" class="sx-btn" type="button" title="Save your tank as a file">Export</button>
+  <button id="import" class="sx-btn" type="button" title="Load a tank from a file">Import</button>
+  <input id="file" type="file" accept="application/json,.json" hidden>
+</header>
+<main id="grotto" class="pm-view open">Loading…</main>
+<footer>Your tank is kept in this browser only. Export it to keep a copy or move it. Art: stackedlol/ascii-sharks (MIT).</footer>
+<script src="helpers.js"></script>
+<script src="aquarium.js"></script>
+<script src="pondmates_ui.js"></script>
+<script src="local.js"></script>
+</html>

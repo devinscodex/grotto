@@ -1,0 +1,6 @@
+aquarium.js
+site/dist/*
+*__pycache__*
+tv/out/*
+tv/assets/aquarium.js
+tv/assets/creatures.js

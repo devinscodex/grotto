@@ -1,0 +1,608 @@
+// Grotto view: the creatures swim in a tank, each with a record, and a dex of every species and stage.
+// Pondmates.mount(element, {call, earn, menu}) draws it. call(action, payload) resolves to the server's view, `earn` is a
+// sentence saying what makes a creature grow, menu(event, [[label, act]]) shows a context menu and the optional
+// everyone() resolves to {rows} of all owners' creatures. pond is the live scene: at, ripple, portrait. Sketches, facts and tints come with the data.
+// Text is only ever set as text, never parsed as HTML.
+(() => {
+const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const btn = (text, onclick, cls) => make('button', {type: 'button', textContent: text, onclick, className: cls || 'sx-btn'});
+// stretch by repeating the middle column and row, then add the marks, eyes, tail and crest of this genome
+function body_of(sketch, g) {
+  const width = Math.max(...sketch.map(l => l.length)), mid = width >> 1;
+  let rows = sketch.map(l => l.padEnd(width)).map(l => l.slice(0, mid) + l[mid].repeat(g.shape[0]) + l.slice(mid + 1));
+  const row = rows.length >> 1;
+  rows.splice(row, 1, ...Array(g.shape[1]).fill(rows[row]));
+  const marked = {plain: () => false, spots: (x, y) => (x * 3 + y * 5) % 7 === 0, stripes: x => x % 3 === 0,
+    band: (x, y) => y === rows.length >> 1, patches: (x, y) => ((x >> 2) + y) % 2 === 0}[g.marks];
+  return rows.map((l, y) => {
+    const first = l.search(/\S/), last = l.trimEnd().length - 1;
+    const parts = [...l].map((ch, x) => {
+      if (ch === ' ' && x > first && x < last && marked(x, y)) return [g.glyph, true];
+      return [ch === 'o' ? g.eyes : ch, false];
+    });
+    parts.unshift([(y === rows.length >> 1 ? g.tail : '').padStart(1), true]);
+    return parts;
+  });
+}
+const art = c => {
+  const kind = data.dex[c.species], sketch = kind.stages[c.level].art, g = c.genome;
+  const pre = make('pre', {});
+  pre.setAttribute('aria-hidden', 'true');
+  if (!g) {
+    pre.textContent = sketch.join('\n');
+    pre.style.color = kind.tint;
+    return pre;
+  }
+  const [main, mark] = g.colours;
+  pre.style.color = main;
+  // sizes are far apart, and a creature keeps growing with its stage and its age (to 90 days)
+  const age = Math.min(Math.max((Date.now() - Date.parse(c.born)) / 864e5, 0) / 90, 1);
+  pre.style.fontSize = 11 * g.size * (0.85 + 0.08 * c.level + 0.25 * age) + 'px';
+  const rows = body_of(sketch, g), code = make('code', {});
+  pre.append(code);
+  if (g.crest) code.append(make('span', {textContent: ' '.repeat(rows[0].length >> 1) + g.crest.repeat(3) + '\n', style: 'color:' + mark}));
+  rows.forEach((row, y) => {
+    row.forEach(([ch, accent]) => code.append(accent ? make('span', {textContent: ch, style: 'color:' + mark}) : ch));
+    if (y < rows.length - 1) code.append('\n');
+  });
+  return pre;
+};
+
+let body, data, host, view = 'tank';
+// how marine biology sorts water life by the way it lives, in the order of the dex
+const GROUPS = {Driftlings: 'Plankton: drifters that the water carries.', Deeplings: 'Nekton: swimmers that go where they choose.',
+  Tidekin: 'Benthos: life on the bottom and the shore.', Pondkin: 'Fresh water.'};
+const inOrder = () => Object.keys(data.dex).sort((a, b) => Object.keys(GROUPS).indexOf(data.dex[a].group) - Object.keys(GROUPS).indexOf(data.dex[b].group));
+let story = null;  // {key, at} while a scene is open
+
+async function send(action, payload) {
+  try { data = await host.call(action, payload); draw(); }
+  catch (e) { draw(); body.prepend(make('p', {className: 'sx-err', textContent: e.message})); }
+}
+
+const find = key => body.querySelector(`[data-id="${CSS.escape(key)}"]`);
+const called = c => c.alias || c.name;
+const nickname = c => { const alias = prompt(`Nickname for ${c.name} (empty to clear)`, c.alias); if (alias !== null) send('alias', {id: c.id, alias}); };
+const rest = c => send('rest', {id: c.id});
+const release = c => { if (confirm(`Release ${called(c)}? Its life log goes with it.`)) send('release', {id: c.id}); };
+// this one creature's art, stepped through whatever its kind has at this stage
+const ARTS = {line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic'};
+const swaps = c => host.pond.draws(c.species) && host.pond.looks(c.species, c.level).length > 1;
+// below a young adult the Realistic drawing cannot be read, so the line one shows: say so
+const artName = c => `Art: ${ARTS[host.pond.look(c.id)]}${host.pond.look(c.id) === 'real' && c.level < 2 ? ' (line until grown)' : ''}`;
+// a resident's choice stays in this browser; your own creature's is kept with its record
+const keepArt = (c, art) => host.call('art', {id: c.id, art}).then(d => { data = d; }, e => body.prepend(make('p', {className: 'sx-err', textContent: e.message})));
+const nextArt = c => {
+  const all = host.pond.looks(c.species, c.level), art = all[(all.indexOf(host.pond.look(c.id)) + 1) % all.length];
+  host.pond.look(c.id, art);
+  c.art = art;
+  if (!c.nobody) keepArt(c, art);
+};
+const swapArt = c => { nextArt(c); draw(); };
+
+const creatureMenu = c => e => host.menu(e, [
+  ['Open record', () => { const card = find(c.id); card.querySelector('details').open = true; card.scrollIntoView({block: 'center'}); }],
+  ['Dex entry', () => { view = 'dex'; story = null; chosen = c.species; draw(); find(c.species).scrollIntoView(); }],
+  ['Nickname', () => nickname(c)],
+  ...(swaps(c) ? [[artName(c), () => swapArt(c)]] : []),
+  [c.resting ? 'Let it swim' : 'Rest', () => rest(c)],
+  ['Release', () => release(c)],
+]);
+
+// a creature the pond can draw gets the same drawing on its card
+function likeness(c) {
+  if (!host.pond.draws(c.species)) return art(c);
+  const canvas = make('canvas', {className: 'pm-portrait'});
+  host.pond.portrait(canvas, c);
+  return canvas;
+}
+
+// What a creature is like stays sealed in its hash; watching it records one sourced note on its kind
+const WATCHED = 'grotto-watched', WATCH_S = 20;
+// only kinds the tank draws can be watched; the others have their note from the start
+const recorded = c => !host.pond.draws(c.species) || c.seen.length > 0;
+function note(c) {
+  const fact = data.dex[c.species].notes?.behaviour;
+  if (!fact) return '';
+  if (!recorded(c)) return make('div', {className: 'sx-note', textContent: 'No note yet. Watch it in the tank for a while.'});
+  return make('div', {className: 'pm-note'}, fact.fact + ' ', make('a', {href: fact.source, target: '_blank', rel: 'noopener', className: 'sx-note', textContent: 'Source'}));
+}
+
+// once a second while the tank is up, count the time each creature spends swimming in view
+function watch(water, learned) {
+  const sending = new Set();
+  const timer = setInterval(() => {
+    if (!water.isConnected) return clearInterval(timer);
+    if (document.hidden || !water.offsetParent) return;
+    const time = JSON.parse(localStorage.getItem(WATCHED) || '{}');
+    for (const c of data.creatures) {
+      if (recorded(c) || !host.pond.doing(c.id)) continue;
+      time[c.id] = (+time[c.id] || 0) + 1;
+      if (time[c.id] < WATCH_S || sending.has(c.id)) continue;
+      sending.add(c.id);
+      host.call('observe', {id: c.id, note: 'habit'}).then(d => {
+        data = d;
+        const now = d.creatures.find(x => x.id === c.id);
+        if (now && water.isConnected) {
+          const card = record(now);
+          card.querySelector('details').open = find(c.id).querySelector('details').open;
+          find(c.id).replaceWith(card);
+          learned.textContent = `Note recorded for ${called(now)}.`;
+        }
+      }).catch(e => { learned.textContent = e.message; }).finally(() => sending.delete(c.id));
+    }
+    const next = JSON.stringify(time);
+    if (next !== localStorage.getItem(WATCHED)) localStorage.setItem(WATCHED, next);
+  }, 1000);
+}
+
+function record(c) {
+  const next = c.next ? `${c.points} of ${c.next.at} to ${c.next.stage}` : `${c.points} done, fully grown`;
+  const bar = make('progress', {max: c.next ? c.next.at : 1, value: c.next ? c.points : 1});
+  bar.setAttribute('aria-label', next);
+  const card = make('div', {className: 'pm-card', oncontextmenu: creatureMenu(c)}, likeness(c), make('strong', {textContent: called(c)}),
+    make('div', {className: 'sx-note', textContent: c.alias ? `given name ${c.name}` : ''}),
+    make('div', {className: 'sx-note', textContent: [data.dex[c.species].label, c.variety, c.stage, `born ${c.born}`].filter(Boolean).join(' · ')}),
+    bar, make('div', {className: 'sx-note', textContent: next}),
+    note(c),
+    make('div', {className: 'pm-note', textContent: c.log?.findLast(entry => entry.includes(' Watched: ')) ?? ''}),
+    make('div', {className: 'sx-note', textContent: c.fingerprint ? `record ${c.fingerprint}` : ''}),
+    make('div', {className: 'sx-note', textContent: c.created ? `made ${c.created.slice(0, 16).replace('T', ' ')} by ${c.owner}` : ''}),
+    make('details', {}, make('summary', {textContent: 'Life log'}), ...c.log.map(line => make('p', {textContent: line}))),
+    make('div', {className: 'pm-actions'},
+      ...(swaps(c) ? [btn(artName(c), () => swapArt(c))] : []),
+      btn('Nickname', () => nickname(c)),
+      btn(c.resting ? 'Let it swim' : 'Rest', () => rest(c)),
+      btn('Release', () => release(c))));
+  card.dataset.id = c.id;
+  return card;
+}
+
+function drawing(species, level) {
+  if (!host.pond.draws(species)) return art({species, level});
+  const canvas = make('canvas', {className: 'pm-portrait'});
+  host.pond.portrait(canvas, {id: species, species, level, genome: {size: 1}});
+  return canvas;
+}
+
+function stageCard(key, kind, stage, level) {
+  const open = inMuseum() || level < kind.raised;
+  const state = inMuseum() ? '' : open ? 'Raised' : 'Unseen';
+  return make('div', {className: open ? 'pm-card' : 'pm-card pm-unseen'},
+    drawing(key, level), make('strong', {textContent: stage.name}),
+    make('div', {className: 'sx-note', textContent: [state, stage.group && `${stage.group} at this stage`].filter(Boolean).join(' · ')}),
+    make('div', {textContent: stage.fact}),
+    make('a', {href: stage.source, target: '_blank', rel: 'noopener', className: 'sx-note', textContent: 'Source'}));
+}
+
+// A species told as a visual novel: one stage at a time, the ranger's text box under the picture.
+function scene(key, at = 0) {
+  const kind = data.dex[key], stage = kind.stages[at], keys = inOrder();
+  const go = (k, i) => { story = {key: k, at: i}; draw(); find('say').focus(); };
+  const line = stage.fact, words = make('span', {ariaHidden: 'true'});
+  const say = make('button', {type: 'button', className: 'pm-say', ariaLive: 'polite'},
+    make('strong', {textContent: '17'}), words, make('span', {className: 'pm-hidden', textContent: line}));
+  say.dataset.id = 'say';
+  let shown = matchMedia('(prefers-reduced-motion: reduce)').matches ? line.length : 0;
+  const type = () => {
+    words.textContent = line.slice(0, shown);
+    if (shown < line.length && words.isConnected) { shown += 1; setTimeout(type, 22); }
+  };
+  setTimeout(type);
+  const last = at === kind.stages.length - 1;
+  // the first click finishes the sentence, the next turns the page
+  say.onclick = () => {
+    if (shown < line.length) { shown = line.length; words.textContent = line; }
+    else if (!last) go(key, at + 1);
+  };
+  const next = keys[(keys.indexOf(key) + 1) % keys.length];
+  return [make('div', {className: 'pm-scene' + (at < kind.raised ? '' : ' pm-unseen')},
+    make('div', {className: 'pm-plate', textContent: `${kind.label} · ${stage.name} · ${at + 1} of ${kind.stages.length}${at < kind.raised ? '' : ' · not raised yet'}`}),
+    drawing(key, at), say),
+    make('div', {className: 'pm-actions pm-choices'},
+      ...(at ? [btn('Back', () => go(key, at - 1))] : []),
+      last ? btn(`Next: ${data.dex[next].label}`, () => go(next, 0)) : btn('Go on', () => go(key, at + 1)),
+      btn('Close the notes', () => { story = null; chosen = key; draw(); find(key).scrollIntoView(); }),
+      make('a', {href: stage.source, target: '_blank', rel: 'noopener', className: 'sx-note', textContent: 'Source'}))];
+}
+
+// Field notes fill in as you raise a kind: [field, heading, stages raised to read it]
+const NOTE_ROWS = [['size', 'Size', 0], ['habitat', 'Habitat', 0], ['status', 'Conservation', 0],
+  ['diet', 'Diet', 1], ['behaviour', 'Behaviour', 1], ['watch', 'Watch for', 2]];
+
+// the field data a person has unlocked for a kind
+function facts(kind, rows = NOTE_ROWS) {
+  return make('dl', {className: 'pm-data'}, ...rows.flatMap(([field, heading, need]) => {
+    const fact = kind.notes[field];
+    return [make('dt', {textContent: heading}), kind.raised >= need
+      ? make('dd', {}, fact.fact + ' ', make('a', {href: fact.source, target: '_blank', rel: 'noopener', className: 'sx-note', textContent: 'Source'}))
+      : make('dd', {className: 'sx-note', textContent: `??? · raise ${need === 1 ? 'one stage' : need + ' stages'}`})];
+  }));
+}
+
+const number = key => `No. ${String(inOrder().indexOf(key) + 1).padStart(2, '0')}`;
+let chosen = null;  // the kind whose page is open
+
+// The museum face, for a visitor: the biology in full and a signature, nothing to raise or collect
+const MUSEUM = 'grotto-museum';
+const inMuseum = () => localStorage.getItem(MUSEUM) === 'yes';
+// a kind's signature: the first 12 characters of the SHA-256 of its scientific name
+function signature(latin) {
+  const line = make('div', {className: 'pm-sign', textContent: 'signature …'});
+  crypto.subtle.digest('SHA-256', new TextEncoder().encode(latin)).then(d => {
+    line.textContent = 'signature ' + [...new Uint8Array(d, 0, 6)].map(b => b.toString(16).padStart(2, '0')).join('');
+  });
+  return line;
+}
+function exhibit(key) {
+  const kind = data.dex[key];
+  const section = make('article', {className: 'pm-entry'},
+    make('header', {}, make('h3', {textContent: kind.label}), make('em', {textContent: kind.latin}), make('span', {className: 'pm-chip', textContent: kind.group, title: GROUPS[kind.group]})),
+    drawing(key, kind.stages.length - 1),
+    signature(kind.latin),
+    make('dl', {className: 'pm-data'}, ...NOTE_ROWS.filter(([field]) => kind.notes?.[field]).flatMap(([field, heading]) => {
+      const fact = kind.notes[field];
+      return [make('dt', {textContent: heading === 'Watch for' ? 'Look for' : heading}),
+        make('dd', {}, fact.fact + ' ', make('a', {href: fact.source, target: '_blank', rel: 'noopener', className: 'sx-note', textContent: 'Source'}))];
+    })),
+    make('details', {className: 'pm-cycle'}, make('summary', {textContent: 'Life cycle'}),
+      make('div', {className: 'pm-grid'}, ...kind.stages.map((stage, level) => stageCard(key, kind, stage, level)))));
+  section.dataset.id = key;
+  return section;
+}
+
+// the hunter's page on one kind: what is on record, your own specimens and the life cycle
+function entry(key) {
+  const kind = data.dex[key], stages = kind.stages.length;
+  const seen = data.creatures.filter(c => c.species === key);
+  const rows = NOTE_ROWS.filter(([field]) => kind.notes?.[field]);
+  const section = make('article', {className: 'pm-entry' + (kind.raised ? '' : ' pm-unseen')},
+    make('header', {}, make('span', {className: 'pm-no', textContent: number(key)}), make('h3', {textContent: kind.label}),
+      make('em', {textContent: kind.latin}), make('span', {className: 'pm-chip', textContent: kind.group})),
+    drawing(key, Math.max(kind.raised - 1, 0)),
+    make('div', {className: 'pm-rank', title: `${kind.raised} of ${stages} stages raised`},
+      `Research ${'★'.repeat(kind.raised)}${'☆'.repeat(stages - kind.raised)} `,
+      make('span', {className: 'sx-note', textContent: kind.raised ? `${kind.stages[kind.raised - 1].name} raised` : 'not yet raised'})),
+    make('div', {className: 'pm-actions'}, btn('Tell me about it', () => { story = {key, at: 0}; draw(); find('say').focus(); })),
+    make('h4', {textContent: 'Field data'}),
+    facts(kind, rows),
+    make('h4', {textContent: 'Your specimens'}),
+    ...(seen.length ? seen.map(c => make('p', {textContent: [called(c), c.stage, `born ${c.born}`, c.fingerprint].filter(Boolean).join(' · ')}))
+      : [make('p', {className: 'sx-note', textContent: 'None of yours yet.'})]),
+    make('details', {className: 'pm-cycle'}, make('summary', {textContent: `Life cycle · ${kind.raised} of ${stages} raised`}),
+      make('div', {className: 'pm-grid'}, ...kind.stages.map((stage, level) => stageCard(key, kind, stage, level)))));
+  section.dataset.id = key;
+  return section;
+}
+
+function dex() {
+  if (story) return scene(story.key, story.at);
+  const keys = inOrder(), kinds = Object.values(data.dex);
+  const stages = kinds.reduce((n, k) => n + k.stages.length, 0), raised = kinds.reduce((n, k) => n + k.raised, 0);
+  if (!keys.includes(chosen)) chosen = keys.find(k => data.dex[k].raised) || keys[0];
+  const list = make('nav', {className: 'pm-index', ariaLabel: 'Kinds'}, ...Object.entries(GROUPS).flatMap(([group, means]) => {
+    const mine = keys.filter(key => data.dex[key].group === group);
+    return mine.length ? [make('h2', {className: 'pm-group', textContent: group, title: means}), ...mine.map(key => {
+      const row = btn('', () => { chosen = key; draw(); body.querySelector('.pm-index [aria-current]').focus(); }, 'pm-row');
+      row.append(make('span', {className: 'pm-no', textContent: number(key)}), make('span', {textContent: data.dex[key].label}),
+        inMuseum() ? '' : make('span', {textContent: data.dex[key].raised ? '●' : '○', title: data.dex[key].raised ? 'raised' : 'not yet raised'}));
+      if (key === chosen) row.ariaCurrent = 'true';
+      return row;
+    })] : [];
+  }));
+  const face = (text, on) => Object.assign(btn(text, () => { localStorage.setItem(MUSEUM, on ? 'yes' : ''); draw(); }), {ariaPressed: String(inMuseum() === on)});
+  const about = inMuseum() ? `${keys.length} kinds on show. Facts are real and sourced. `
+    : `${kinds.filter(k => k.raised).length} of ${keys.length} kinds raised, ${raised} of ${stages} stages. Facts are real and sourced; colours, sketches and growth are made up for play. `;
+  return [make('div', {className: 'pm-actions pm-tabs'}, face('Hunter notes', false), face('Museum', true)),
+    make('p', {className: 'sx-note'}, about,
+      make('a', {href: 'https://oceanservice.noaa.gov/facts/plankton.html', target: '_blank', rel: 'noopener', textContent: 'How the kinds are sorted'})),
+    make('div', {className: 'pm-guide'}, list, (inMuseum() ? exhibit : entry)(chosen))];
+}
+
+// The tank is a window onto the host's live pond (host.pond): click water to ripple it, a creature for its record,
+// right-click it for its menu.
+// what a click on the water does, and the cursor that says so: [label, title]
+const TOOLS = {info: ['Info', 'Click a creature to read about it'], tap: ['Tap the glass', 'Click the water to ripple it']};
+let tool = 'info';
+let studying = 0;
+// drawn twice, dark under light, so a cursor reads on any water; [shapes, hotspot]
+const CURSORS = Object.fromEntries(Object.entries({
+  info: ['<circle cx="13" cy="13" r="9"/><path d="M20 20l9 9M13 12v6M13 8v1"/>', '13 13'],
+  tap: ['<path d="M11 28v-6l-5-6c-1-2 1-4 3-2l3 3V5c0-3 4-3 4 0v9l8 2c2 1 2 2 2 4l-2 8z"/><path d="M7 7a8 8 0 0 1 3-4M20 3a8 8 0 0 1 3 4"/>', '14 4'],
+}).map(([name, [shapes, spot]]) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#05121a" stroke-width="5">${shapes}</g><g stroke="#e8fbff" stroke-width="2">${shapes}</g></svg>`;
+  return [name, `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${spot}, pointer`];
+}));
+
+// the small life of the Grotto: [name, what the source says, source]
+const WILD = {
+  school: ['Small schooling fish', 'Small fish such as sardines gather in large schools, which defends them against predators.', 'https://ocean.si.edu/ocean-life/fish/inside-sardine-tornado'],
+  sucker: ['Suckermouth catfish', 'Plecostomus feed on algae, plants, invertebrates and small fish, and live in fresh and brackish water.', 'https://nationalzoo.si.edu/animals/suckermouth-catfish'],
+  plankton: ['Plankton', 'Plankton drift with tides and currents; they cannot swim well enough to move against them.', 'https://oceanservice.noaa.gov/facts/plankton.html'],
+};
+// a resident has no record: its kind's notes, and the art it wears in this browser
+function about(water, r, x, y) {
+  if (r.wild) {
+    const [name, fact, href] = WILD[r.wild];
+    const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About ${name}`},
+      make('header', {}, make('strong', {textContent: name})),
+      make('p', {textContent: fact}),
+      make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'}),
+      make('div', {className: 'pm-actions'}, btn('Close', () => card.remove())));
+    return float(water, card, x, y);
+  }
+  const kind = data.dex[r.species];
+  const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About the resident ${kind.label}`},
+    make('header', {}, make('strong', {textContent: kind.label}), make('span', {className: 'pm-chip', textContent: kind.group, title: GROUPS[kind.group]})),
+    make('em', {textContent: kind.latin}),
+    make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}),
+    facts(kind),
+    make('div', {className: 'pm-actions'},
+      btn('Field guide', () => { view = 'dex'; story = null; chosen = r.species; draw(); }),
+      ...(swaps(r) ? [btn(artName(r), () => { nextArt(r); about(water, r, x, y); })] : []),
+      btn('Close', () => card.remove())));
+  float(water, card, x, y);
+}
+
+function float(water, card, x, y) {
+  water.querySelector('.pm-peek')?.remove();
+  const box = water.getBoundingClientRect();
+  card.onpointerdown = e => e.stopPropagation();
+  water.append(card);
+  card.style.left = Math.max(8, Math.min(x - box.left + 16, box.width - card.offsetWidth - 8)) + 'px';
+  card.style.top = Math.max(8, Math.min(y - box.top + 16, box.height - card.offsetHeight - 8)) + 'px';
+}
+
+// the Info tool's card, floating in the water beside the creature
+function peek(water, c, x, y) {
+  water.querySelector('.pm-peek')?.remove();
+  if (!c) return;
+  const kind = data.dex[c.species];
+  const next = c.next ? `${c.points} of ${c.next.at} to ${c.next.stage}` : 'fully grown';
+  const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About ${called(c)}`},
+    make('header', {}, make('strong', {textContent: called(c)}), make('span', {className: 'pm-chip', textContent: kind.group, title: GROUPS[kind.group]})),
+    likeness(c),
+    make('div', {}, kind.label, ' · ', make('em', {textContent: kind.latin})),
+    make('div', {className: 'sx-note', textContent: `${c.stage} · born ${c.born} · ${next}`}),
+    make('progress', {max: c.next ? c.next.at : 1, value: c.next ? c.points : 1, ariaLabel: next}),
+    // behaviour is the note that watching records, shown under the table
+    facts(kind, NOTE_ROWS.filter(([field]) => field !== 'behaviour')),
+    note(c),
+    make('div', {className: 'pm-note', textContent: c.log?.findLast(entry => entry.includes(' Watched: ')) ?? ''}),
+    make('div', {className: 'sx-note', textContent: c.fingerprint ? `record ${c.fingerprint}` : ''}),
+    make('div', {className: 'pm-actions'},
+      btn('Full record', () => { const full = find(c.id); full.querySelector('details').open = true; full.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }),
+      btn('Field guide', () => { view = 'dex'; story = null; chosen = c.species; draw(); }),
+      // the card stays open, and shows the change
+      ...(swaps(c) ? [btn(artName(c), () => { nextArt(c); find(c.id)?.replaceWith(record(c)); peek(water, c, x, y); })] : []),
+      ...(host.pond.draws(c.species) && !c.resting ? [btn('Watch', () => { card.remove(); study(water, c); })] : []),
+      btn('Nickname', () => nickname(c)),
+      btn('Close', () => card.remove())));
+  float(water, card, x, y);
+}
+
+// twenty seconds with one creature: it is marked in the water, and a note on it goes in its life log
+function study(water, c) {
+  clearInterval(studying);
+  const say = water.parentNode.querySelector('.pm-learned');
+  let left = WATCH_S;
+  host.pond.focus(c.id);
+  say.textContent = `Watching ${called(c)}… ${left}`;
+  studying = setInterval(() => {
+    const at = water.isConnected && host.pond.where(c.id);
+    if (!at) {
+      clearInterval(studying);
+      host.pond.focus(null);
+      return void (say.textContent = water.isConnected ? `Lost sight of ${called(c)}.` : '');
+    }
+    if (document.hidden || --left > 0) return void (say.textContent = `Watching ${called(c)}… ${left}`);
+    clearInterval(studying);
+    host.pond.focus(null);
+    host.call('watched', {id: c.id, ...at}).then(d => {
+      data = d;
+      const now = d.creatures.find(x => x.id === c.id);
+      find(c.id)?.replaceWith(record(now));
+      say.textContent = now.log.findLast(entry => entry.includes(' Watched: ')) ?? '';
+    }, e => { say.textContent = e.message; });
+  }, 1000);
+}
+
+// which Grotto this is, and a nudge when the server has a newer one than this tab loaded
+function version(bar) {
+  const mine = host.pond?.version?.();
+  if (!mine) return;
+  bar.append(make('span', {className: 'pm-chip pm-version', textContent: `Grotto ${mine}`}));
+  host.pond.latest?.().then(theirs => { if (theirs && theirs !== mine) bar.append(btn(`Grotto ${theirs} is ready: reload`, () => location.reload())); }, () => {});
+}
+
+function tank() {
+  const water = make('div', {className: 'pm-tank', title: TOOLS[tool][1]});
+  const creature = e => data.creatures.find(c => c.id === host.pond.at(e.clientX, e.clientY));
+  // creatures swim past the edges of the box, so the whole view listens, not the box alone
+  const free = e => water.offsetParent && !e.target.closest('button,a,input,select,label,summary,.pm-card,.pm-peek');
+  const around = body.parentElement || body; // the floor's creatures lie below the view itself
+  around.onpointerdown = e => {
+    if (e.button !== 0 || !free(e)) return;
+    const c = creature(e);
+    const r = !c && tool === 'info' && host.pond.resident?.(host.pond.at(e.clientX, e.clientY));
+    if (r) about(water, r, e.clientX, e.clientY);
+    else if (tool === 'info') peek(water, c, e.clientX, e.clientY);
+    else if (tool === 'tap') host.pond.ripple(e.clientX, e.clientY);
+  };
+  water.style.cursor = CURSORS[tool];
+  around.oncontextmenu = e => { const c = free(e) && creature(e); if (c) creatureMenu(c)(e); };
+  return water;
+}
+
+// phase of the real moon, counted in 29.53-day cycles from the new moon of 2000-01-06 18:14 UTC
+const moon = (now = Date.now()) => ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'][
+  Math.round((now - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530589 * 8) % 8];
+
+// Care is for its own sake: nothing gets hungry, and nothing is lost by leaving it alone.
+function care(water) {
+  const said = make('span', {className: 'sx-note'});
+  said.setAttribute('role', 'status');
+  const tell = text => { said.textContent = [text, moon()].filter(Boolean).join(' · '); };
+  tell('');
+  const bar = make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'Care'},
+    ...Object.entries(TOOLS).map(([id, [label, title]]) => {
+      const b = btn(label, () => {
+        tool = id;
+        for (const other of b.parentNode.querySelectorAll('[data-tool]')) other.ariaPressed = String(other === b);
+        water.style.cursor = CURSORS[id];
+        water.title = title;
+        water.querySelector('.pm-peek')?.remove();
+        tell(id !== 'info' && host.pond.still() ? 'Turn Moving on first.' : title + '.');
+      });
+      b.dataset.tool = id;
+      b.ariaPressed = String(tool === id);
+      b.style.cursor = CURSORS[id];
+      return b;
+    }),
+    ...viewSwitch(),
+    ...sharkArt(tell),
+    said);
+  return bar;
+}
+
+// the whole tank from the side, or the pond from above
+function viewSwitch() {
+  if (!host.pond.above) return [];
+  return [btn(host.pond.above() ? 'Side view' : 'Pond from above', () => { host.pond.above(!host.pond.above()); draw(); })];
+}
+
+// a drawing of one's own for the sharks, kept in this browser
+function sharkArt(tell) {
+  if (!host.pond.drawing) return [];
+  const use = file => host.pond.drawing('hammerhead', file).then(() => { draw(); }, e => tell(e.message));
+  const pick = make('input', {type: 'file', accept: 'image/*', hidden: true});
+  pick.onchange = () => { if (pick.files[0]) use(pick.files[0]); };
+  return [pick, btn('Use a shark drawing', () => pick.click()),
+    ...(localStorage.getItem('grotto-art-hammerhead') ? [btn('Built-in shark', () => use(null))] : [])];
+}
+
+function pond() {
+  const species = make('select', {className: 'sx-input', ariaLabel: 'Species'}, ...Object.entries(data.dex).filter(([k]) => host.pond.draws(k)).map(([k, v]) => new Option(v.label, k)));
+  const form = make('form', {className: 'pm-adopt'}, species, make('button', {type: 'submit', className: 'sx-btn', textContent: 'Welcome one'}));
+  form.onsubmit = e => { e.preventDefault(); send('adopt', {species: species.value}); };
+  const water = tank(), learned = make('p', {className: 'pm-learned'});
+  learned.setAttribute('role', 'status');
+  watch(water, learned);
+  return [care(water), water, learned,
+    make('p', {className: 'sx-note', textContent: 'Watch one for a while to record a note on it. Pick a tool above; right-click a creature for its menu.' + (host.pond.still() ? ' Turn Moving on to see them swim.' : '')}),
+    ...(data.creatures.some(c => !host.pond.draws(c.species)) ? [make('p', {className: 'sx-note', textContent: 'Some of your creatures are not drawn well enough to swim yet; they are in their records below.'})] : []),
+    make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
+    data.creatures.length < data.most ? form : make('p', {className: 'sx-note', textContent: `The Grotto holds ${data.most}.`}),
+    make('div', {className: 'pm-grid'}, ...data.creatures.map(record))];
+}
+
+function everyone() {
+  const table = make('table', {className: 'sx-table'}, make('tr', {}, ...['Owner', 'Species', 'Category', 'Born', 'Stage'].map(t => make('th', {textContent: t}))));
+  host.everyone().then(out => {
+    table.append(...out.rows.map(r => make('tr', {}, ...[r.owner, data.dex[r.species].label, data.dex[r.species].group, r.born, r.stage].map(t => make('td', {textContent: t})))));
+  }, e => table.replaceWith(make('p', {className: 'sx-err', textContent: e.message})));
+  return [table, make('p', {className: 'sx-note', textContent: 'Each look at this list is logged.'})];
+}
+
+function draw() {
+  const tab = (text, id) => Object.assign(btn(text, () => { view = id; draw(); }), {ariaPressed: String(view === id)});
+  const tabs = [tab('Tank', 'tank'), tab('Dex', 'dex'), ...(host.everyone ? [tab('Everyone', 'all')] : [])];
+  const row = make('div', {className: 'pm-actions pm-tabs'}, ...tabs);
+  version(row);
+  body.replaceChildren(row, ...{tank: pond, dex, all: everyone}[view]());
+}
+
+function mount(element, options) {
+  body = element;
+  host = options;
+  body.textContent = 'Loading…';
+  host.call().then(d => {
+    data = d;
+    draw();
+    // choices made before they were kept with the creature go up once
+    for (const c of d.creatures) if (!c.art && host.pond.look(c.id) !== 'line') keepArt(c, host.pond.look(c.id));
+  }, e => { body.textContent = 'Could not open your grotto: ' + e.message; });
+}
+
+document.head.append(make('style', {textContent: `
+.pm-tank{height:max(320px,calc(100vh - 230px));border:1px solid var(--line);border-radius:14px;cursor:pointer;touch-action:pan-y;
+  background:transparent !important}
+.pm-view pre{margin:0;font:12px/1.15 ui-monospace,Menlo,Consolas,monospace}
+.pm-care{position:sticky;top:-20px;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 10px;margin-bottom:10px;
+  border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--card) 25%,transparent)}
+.pm-tabs>.pm-version{margin-left:4px;align-self:center;font-weight:600;font-size:.95rem;padding:3px 12px}
+.pm-care [aria-pressed=true]{border-color:var(--moss-solid);font-weight:600}
+.pm-notes{margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--card) 25%,transparent)}
+.pm-notes dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0}
+.pm-notes dt{font-weight:600}
+.pm-notes dd{margin:0}
+.pm-notes p{margin:4px 0}
+.pm-cycle{margin-top:8px}
+.pm-cycle>summary,.pm-notes>summary{cursor:pointer}
+.pm-note{font-size:.85rem}
+.pm-learned{margin:8px 0 0;font-weight:600;text-shadow:0 0 6px var(--bg)}
+.pm-learned:empty{display:none}
+.pm-guide{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:14px;align-items:start}
+.pm-view.open .pm-index .pm-group{margin:10px 0 2px;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;border:0}
+.pm-index{display:flex;flex-direction:column;gap:2px}
+.pm-row{display:grid;grid-template-columns:max-content 1fr max-content;gap:8px;align-items:center;text-align:left;font:inherit;color:inherit;cursor:pointer;
+  padding:6px 8px;border:1px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--card) 25%,transparent)}
+.pm-row[aria-current]{border-color:var(--moss-solid);font-weight:600}
+.pm-entry{min-width:0;padding:14px 16px;border:2px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--card) 35%,transparent);text-shadow:0 0 6px var(--bg)}
+.pm-entry header{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:10px}
+.pm-entry h3{margin:0;font-size:1.3rem}
+.pm-entry h4{margin:16px 0 4px;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--moss-solid)}
+.pm-no{font-family:ui-monospace,Menlo,Consolas,monospace;opacity:.7}
+.pm-chip{margin-left:auto;border:1px solid var(--moss-solid);border-radius:999px;padding:1px 10px;font-size:.8rem}
+.pm-entry>pre{min-height:180px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgb(8 32 47 / .35);font-size:16px !important}
+.pm-entry>.pm-portrait{height:200px}
+.pm-entry.pm-unseen>pre,.pm-entry.pm-unseen>.pm-portrait{opacity:.7}
+.pm-sign{font-family:ui-monospace,Menlo,Consolas,monospace;margin:8px 0;letter-spacing:.08em}
+.pm-entry>.pm-data{margin-bottom:10px}
+.pm-actions{flex-wrap:wrap}
+.pm-rank{margin:8px 0;letter-spacing:.05em}
+.pm-data{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+.pm-data dt{font-weight:600}
+.pm-data dd{margin:0}
+.pm-entry p{margin:4px 0}
+@media(max-width:760px){.pm-guide{grid-template-columns:minmax(0,1fr)}}
+.pm-tank{position:relative}
+.pm-peek header{display:flex;gap:8px;align-items:center}
+.pm-peek .pm-data{font-size:.82rem}
+.pm-peek>progress{width:100%;flex:none}
+.pm-peek>.pm-portrait{flex:none}
+.pm-peek{position:absolute;z-index:3;width:340px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:12px;cursor:default;
+  border:1px solid var(--moss-solid);border-radius:12px;background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(8px)}
+.pm-peek .pm-actions{flex-wrap:wrap}
+.pm-picked{border-color:var(--moss-solid);box-shadow:0 0 0 2px var(--moss-solid)}
+.pm-portrait{width:100%;height:120px;background:#08202f;border-radius:8px}
+.pm-adopt{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.pm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.pm-view pre code{font:inherit;background:none;padding:0}
+.pm-card{min-width:0;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.pm-card pre{min-height:96px;display:flex;align-items:center;justify-content:center;background:#08202f;border-radius:8px}
+.pm-unseen pre,.pm-unseen .pm-portrait{opacity:.75}
+.pm-scene{display:flex;flex-direction:column;gap:10px;max-width:760px;margin:0 auto}
+.pm-scene pre{min-height:300px;display:flex;align-items:center;justify-content:center;background:#08202f;border-radius:12px;font-size:22px !important}
+.pm-scene .pm-portrait{height:300px}
+.pm-scene.pm-unseen pre,.pm-scene.pm-unseen .pm-portrait{opacity:.7}
+.pm-plate{font-weight:600}
+.pm-say{display:block;width:100%;min-height:110px;text-align:left;font:inherit;font-size:1.05rem;line-height:1.5;color:inherit;background:var(--card);border:2px solid var(--moss-solid);border-radius:12px;padding:12px 16px;cursor:pointer}
+.pm-say strong{display:block;color:var(--moss-solid)}
+.pm-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pm-choices{max-width:760px;margin:10px auto;flex-wrap:wrap;align-items:center}
+.pm-card progress{width:100%;accent-color:var(--moss-solid)}
+.pm-card details p{margin:4px 0;font-size:.76rem}
+.pm-actions{display:flex;gap:8px}
+.pm-tabs{margin-bottom:12px}
+.pm-tabs [aria-pressed=true]{border-color:var(--moss-solid);font-weight:600}
+.pm-view .pm-group{margin:22px 0 0;font-size:1.05rem;border-bottom:1px solid var(--line)}
+.pm-kind h3{margin:18px 0 0;font-size:1rem}
+.pm-kind .pm-grid{margin-top:8px}
+.pm-view .pm-card{background:color-mix(in srgb,var(--card) 12%,transparent);text-shadow:0 0 3px var(--bg),0 0 8px var(--bg)}
+.pm-view .pm-portrait,.pm-view .pm-card pre{background:rgb(8 32 47 / .14);text-shadow:none}
+body[data-theme$="-light"] .pm-view .pm-card{background:color-mix(in srgb,var(--bg) 70%,transparent)}
+body[data-theme$="-light"] .pm-view .pm-portrait,body[data-theme$="-light"] .pm-view .pm-card pre{background:rgb(8 32 47 / .75)}
+`}));
+window.Pondmates = {mount};
+})();

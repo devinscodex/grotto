@@ -1,0 +1,337 @@
+// Do the temperaments show in how creatures move, and does every species draw a portrait?  node behaviour_test.mjs  (runs the built aquarium.js)
+// No browser: the canvas and page are stubbed, Math.random is seeded, time is stepped by hand, and creatures
+// are located through the public hit test, so a run is exactly repeatable.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const W = 1440, H = 900, FPS = 20;
+const code = readFileSync(join(import.meta.dirname, "aquarium.js"), "utf8");
+const PADS = [{ x: 0.86, y: 0.2 }, { x: 0.88, y: 0.82 }, { x: 0.12, y: 0.84 }];
+const TEMPERS = ["shy", "curious", "lazy", "bold"];
+const POINT = [W * 0.5, H * 0.45];
+
+// a fresh pond in a stub page; returns its API and a way to advance it
+function pond(seed) {
+  let a = seed >>> 0;
+  Math.random = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const noop = () => {};
+  const reads = {
+    measureText: () => ({ width: 7.7 }),
+    getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(200) }),
+    createLinearGradient: () => ({ addColorStop: noop }),
+  };
+  const context = new Proxy({}, { get: (o, k) => (k in o ? o[k] : reads[k] ?? noop), set: (o, k, v) => ((o[k] = v), true) });
+  const canvas = () => ({
+    style: {}, width: W, height: H, offsetParent: {}, parentElement: null, clientWidth: W, clientHeight: H,
+    getContext: () => context, setAttribute: noop, remove: noop, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }),
+  });
+  const store = {};
+  let tick;
+  globalThis.window = globalThis;
+  globalThis.devicePixelRatio = 1;
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => (store[k] = String(v)) };
+  globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, removeEventListener: noop });
+  globalThis.ResizeObserver = globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  globalThis.setInterval = f => ((tick = f), 1);
+  globalThis.clearInterval = noop;
+  globalThis.document = {
+    hidden: false, body: { dataset: { theme: "x-dark" }, classList: { contains: () => false }, prepend: noop }, createElement: canvas, getElementById: () => null,
+    addEventListener: noop, removeEventListener: noop,
+  };
+  // each pond is its own page: the engine keeps the first copy it finds
+  delete globalThis.aquarium;
+  new Function(code.replace("window.aquarium ??=", "globalThis.swimmers = () => tank.fish; globalThis.bake = bake; globalThis.sheet = sheet; window.aquarium ??="))();
+  const api = window.aquarium;
+  api.set(true);
+  return { api, step: n => { for (let i = 0; i < n; i++) tick(); } };
+}
+
+// centre of every listed creature the hit test finds
+function locate(api) {
+  const sum = {};
+  for (let x = 6; x < W; x += 12)
+    for (let y = 6; y < H; y += 12) {
+      const id = api.at(x, y);
+      if (!id || api.resident(id)) continue;
+      const s = (sum[id] ||= [0, 0, 0]);
+      s[0] += x;
+      s[1] += y;
+      s[2]++;
+    }
+  return Object.fromEntries(Object.entries(sum).map(([id, [x, y, n]]) => [id, [x / n, y / n]]));
+}
+
+const cast = temperament => ["koi", "koi", "koi", "turtle", "jellyfish"].map((species, i) => ({ id: `c${i}`, species, temperament, size: 1, stage: 4 }));
+const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
+const refuge = ([x, y]) => Math.min(x, W - x, y, H - y, ...PADS.map(p => Math.hypot(x - p.x * W, y - p.y * H)));
+
+// run `seconds`, sampling every half second; each(positions, previous) collects
+function watch(world, seconds, each, before) {
+  let last = locate(world.api);
+  for (let i = 0; i < seconds * 2; i++) {
+    before?.(i);
+    world.step(FPS / 2);
+    const now = locate(world.api);
+    each(now, last, i);
+    last = now;
+  }
+}
+
+// open water: where it keeps, how fast, how often still, how often it crosses
+function roam(temperament, seed) {
+  const world = pond(seed);
+  world.api.populate(cast(temperament), { pads: PADS });
+  world.step(FPS * 10);
+  const cover = [], speed = [], side = {};
+  let rests = 0, crossings = 0, samples = 0;
+  watch(world, 90, (now, last) => {
+    for (const [id, p] of Object.entries(now)) {
+      cover.push(refuge(p));
+      const s = p[0] < W * 0.35 ? -1 : p[0] > W * 0.65 ? 1 : 0;
+      if (s && side[id] && side[id] !== s) crossings++;
+      if (s) side[id] = s;
+      if (!last[id]) continue;
+      const v = dist(p, last[id]) * 2;
+      speed.push(v);
+      samples++;
+      if (v < 14) rests++;
+    }
+  });
+  return { cover: mean(cover), speed: mean(speed), resting: rests / samples, crossings: crossings / 5 };
+}
+
+// mean distance from a pointer held still, or from ripples repeated at one place
+function drawn(temperament, seed, how) {
+  const world = pond(seed);
+  world.api.populate(cast(temperament), { pads: PADS });
+  world.step(FPS * 10);
+  if (how === "pointer") world.api.pointer(...POINT);
+  const far = [];
+  watch(world, 40, (now, _, i) => { if (i > 20) for (const p of Object.values(now)) far.push(dist(p, POINT)); },
+    how === "ripple" ? i => { if (i % 8 === 0) world.api.ripple(...POINT); } : undefined);
+  return mean(far);
+}
+
+// how much farther each creature is from a ripple dropped beside it, 2.5 s later
+function flight(temperament, seed) {
+  const gains = [];
+  for (let k = 0; k < 5; k++) {
+    const world = pond(seed + k);
+    world.api.populate(cast(temperament), { pads: PADS });
+    world.step(FPS * (8 + k * 3));
+    const id = `c${k}`, a = locate(world.api)[id];
+    if (!a) continue;
+    const spot = [a[0] + (a[0] < W / 2 ? 50 : -50), a[1] + (a[1] < H / 2 ? 30 : -30)];
+    world.api.ripple(...spot);
+    world.step(FPS * 2.5);
+    const b = locate(world.api)[id];
+    if (b) gains.push(dist(b, spot) - dist(a, spot));
+  }
+  return mean(gains);
+}
+
+const seeds = [11, 23, 47];
+const per = f => Object.fromEntries(TEMPERS.map(t => [t, f(t)]));
+const avg = runs => Object.fromEntries(Object.keys(runs[0]).map(k => [k, mean(runs.map(r => r[k]))]));
+const water = per(t => avg(seeds.map(s => roam(t, s))));
+const pointer = per(t => mean(seeds.map(s => drawn(t, s, "pointer"))));
+const ripple = per(t => mean(seeds.map(s => drawn(t, s, "ripple"))));
+const flee = per(t => mean(seeds.map(s => flight(t, s * 100))));
+const round = v => (typeof v === "number" ? +v.toFixed(2) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, round(x)])));
+console.table(round(per(t => ({ ...water[t], pointer: pointer[t], ripple: ripple[t], flee: flee[t] }))));
+
+let failed = 0;
+const check = (name, ok) => { console.log(`${ok ? "pass" : "FAIL"}  ${name}`); if (!ok) failed++; };
+const others = (t, f) => TEMPERS.filter(o => o !== t).map(f);
+check("shy keeps nearer to edges and pads (under 0.75 of the others' mean)", water.shy.cover < 0.75 * mean(others("shy", t => water[t].cover)));
+check("shy flees a ripple (gains 60 px, more than any other)", flee.shy > 60 && flee.shy > Math.max(...others("shy", t => flee[t])));
+check("curious stays near the pointer (under 0.6 of the others' mean)", pointer.curious < 0.6 * mean(others("curious", t => pointer[t])));
+check("curious comes to ripples (under 0.6 of the others' mean)", ripple.curious < 0.6 * mean(others("curious", t => ripple[t])));
+check("lazy rests most", water.lazy.resting > Math.max(...others("lazy", t => water[t].resting)));
+check("lazy is slowest (under 0.7 of the next slowest)", water.lazy.speed < 0.7 * Math.min(...others("lazy", t => water[t].speed)));
+check("bold crosses open water most", water.bold.crossings > Math.max(...others("bold", t => water[t].crossings)));
+// portraits: every species at every stage it names (0..4) puts something on the card
+{
+  const { api } = pond(1);
+    for (const { key } of [...api.species, { key: "anemone" }, { key: "kelp" }, { key: "coral" }]) {
+      const blank = [];
+      for (const stage of [0, 1, 2, 3, 4, undefined]) {
+        let marks = 0;
+        const mark = () => marks++;
+        // the card and whatever scratch canvases the renderer makes share the counter
+        const ctx = new Proxy({ fillText: mark, fillRect: mark, fill: mark, stroke: mark, drawImage: mark }, {
+          get: (o, k) => (k in o ? o[k] : k === "measureText" ? () => ({ width: 7.7 }) : () => {}), set: (o, k, v) => ((o[k] = v), true),
+        });
+        const card = { style: {}, width: 320, height: 200, getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 200 }) };
+        api.portrait(card, { id: `p-${key}`, species: key, stage });
+        if (!marks) blank.push(stage ?? "grown");
+      }
+      check(`portrait draws: ${key}${blank.length ? ` (blank at stage ${blank})` : ""}`, !blank.length);
+    }
+}
+// the sheet an art editor writes: every drawing is plain ASCII, and every mask fits its drawing
+{
+  const bad = [];
+  for (const block of readFileSync(join(import.meta.dirname, "sprites.txt"), "utf8").split(/^@ /m).slice(1)) {
+    const [head, ...lines] = block.trimEnd().split("\n");
+    const cut = lines.indexOf("---"), art = lines.slice(0, cut < 0 ? undefined : cut), mask = cut < 0 ? [] : lines.slice(cut + 1);
+    const wide = Math.max(...art.map(l => l.length));
+    if (art.some(l => /[^ -~]/.test(l)) || mask.length > art.length || mask.some(l => l.length > wide || /[^ fwae]/.test(l))) bad.push(head);
+  }
+  check(`sprites are plain ASCII with fitting masks${bad.length ? ": " + bad : ""}`, !bad.length);
+}
+// the size gene shows: each of its four values draws wider than the last
+{
+  pond(1);
+  for (const [species, stage] of [["koi", 4], ["hammerhead", 3], ["turtle", 3], ["manta_ray", 2], ["frog", 4], ["jellyfish", 3]]) {
+    const wide = [0.7, 1, 1.35, 1.75].map(size => bake({ id: species + size, species, genome: { size } }, stage, "s1", 1).width);
+    check(`size shows: ${species} ${wide}`, wide.every((w, i) => !i || w > wide[i - 1]));
+    // stretching never repeats a fin edge side by side
+    const art = bake({ id: "x" + species, species, genome: { size: 1.75 } }, stage, "s1", 1);
+    const bars = art.cells.filter(c => c[2] === "|").map(c => c[0] + "," + c[1]);
+    if (species === "hammerhead") check("no fin is smeared by stretching", !bars.some(k => { const [x, y] = k.split(",").map(Number); return bars.includes(`${x + 1},${y}`) && bars.includes(`${x + 2},${y}`) && bars.includes(`${x + 3},${y}`) && y < 4; }));
+  }
+}
+// no note to the artist ends up inside a drawing
+{
+  pond(1);
+  const stray = Object.entries(sheet).filter(([, frames]) => Object.values(frames).some(f => f.rows.some(r => /[a-np-z]{3,} [a-z]{3,}/.test(r)))).map(([k]) => k);
+  check(`no words inside any drawing${stray.length ? ": " + stray : ""}`, !stray.length);
+}
+// the Classic toggle: every species and stage has both drawings, and choosing changes that one creature only
+{
+  const { api } = pond(1);
+  const missing = Object.keys(sheet).filter(k => /^[a-z_]+\.\d$/.test(k) && !/^(anemone|kelp|coral)/.test(k) && !sheet[k.replace(".", "~.")]);
+  check(`every drawing has a Classic one${missing.length ? ": " + missing : ""}`, !missing.length);
+  const pair = ["a", "b"].map(id => ({ id, species: "koi", stage: 4 }));
+  const chars = spec => bake(spec, 4, "s1", 1).cells.map(c => c[2]).join("");
+  const line = pair.map(chars);
+  api.look("a", "classic");
+  check("Classic is drawn in # * and @ only", /^[#*@ ]+$/.test(chars(pair[0])));
+  check("the other creature keeps its line art", chars(pair[1]) === line[1]);
+  api.look("a", "line");
+  check("switching back restores it", chars(pair[0]) === line[0]);
+  const sharks = ["s1", "s2"].map(id => ({ id, species: "hammerhead", stage: 3 }));
+  const shark = spec => bake(spec, 3, "s1", 1).cells.map(c => c[2]).join("");
+  api.look("s2", "real");
+  check("two sharks can differ: one line, one Realistic", shark(sharks[0]) !== shark(sharks[1]) && /[%@8S]/.test(shark(sharks[1])) && bake(sharks[1], 3, "s1", 1).cells.some(c => c[4]));
+  check("the choice is stored", JSON.parse(localStorage.getItem("grotto-look")).s2 === "real");
+  const small = [0, 1].map(stage => bake({ id: "s2", species: "hammerhead", stage }, stage, "s1", 1));
+  check("Realistic pups and juveniles have no cell backgrounds", small.every(art => art.cells.every(c => !c[4]) && !art.cells.some(c => /[%8S]/.test(c[2]))));
+  check("Realistic is offered for sharks only", api.looks("hammerhead", 3).includes("real") && !api.looks("koi", 4).includes("real"));
+}
+// overhead fish bend along their spine; they never turn on the spot or flip
+{
+  const world = pond(5);
+  const mine = ["koi", "koi", "koi", "hammerhead"].map((species, i) => ({ id: `o${i}`, species, stage: 9, temperament: ["curious", "bold", "lazy", "bold"][i] }));
+  for (const c of mine) world.api.look(c.id, "over");
+  world.api.populate(mine);
+  const angle = (a, b) => Math.atan2(a[1] - b[1], a[0] - b[0]);
+  const apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const bend = {}, was = {};
+  let sharpest = 0, slowest = Infinity, lost = 0;
+  for (let n = 0; n < 180 * FPS; n++) {
+    world.step(1);
+    for (const f of swimmers().filter(f => !f.spec.nobody)) {
+      const s = f.spine, id = f.spec.id;
+      bend[id] = Math.max(bend[id] ?? 0, apart(angle(s[0], s[1]), angle(s.at(-2), s.at(-1))));
+      if (was[id]) {
+        sharpest = Math.max(sharpest, apart(f.dir, was[id][2]));
+        slowest = Math.min(slowest, Math.hypot(f.x - was[id][0], f.y - was[id][1]) * FPS);
+      }
+      was[id] = [f.x, f.y, f.dir];
+      if (f.x < 0 || f.x > W || f.y < 0 || f.y > H) lost++;
+    }
+  }
+  console.log(`      most bent ${Math.min(...Object.values(bend)).toFixed(2)} rad, sharpest tick ${sharpest.toFixed(3)} rad, slowest ${slowest.toFixed(1)} px/s`);
+  check("overhead swimmers bend their bodies", Object.values(bend).every(b => b > 0.3));
+  check("they turn in arcs, never on the spot", sharpest < 0.1 && slowest > 5);
+  check("they stay on the pond", lost === 0);
+  check("overhead art has no cell backgrounds", mine.every(c => bake(c, c.species === "koi" ? 4 : 3, "s1", 1).cells.every(k => !k[4])));
+}
+// one switch turns the whole tank into the pond, and back
+{
+  const world = pond(2);
+  world.api.populate([{ id: "v1", species: "koi", stage: 4 }]);
+  world.api.above(true);
+  world.step(FPS);
+  check("from above, every koi and shark is drawn along a spine", world.api.above() && swimmers().filter(f => ["koi", "hammerhead"].includes(f.spec.species)).every(f => f.spine));
+  world.api.above(false);
+  world.step(FPS);
+  check("the side view comes back", !world.api.above() && swimmers().every(f => !f.spine));
+}
+// watching one: where it is, and the art kept with a creature wins over the browser's
+{
+  const world = pond(4);
+  world.api.look("w1", "classic");
+  world.api.populate([{ id: "w1", species: "koi", stage: 4, art: "over" }, { id: "w2", species: "koi", stage: 4 }]);
+  world.step(FPS);
+  const seen = world.api.where("w1");
+  check("a watched creature has a place", ["top", "middle", "floor"].includes(seen.place) && world.api.where("nope") === null);
+  check("the art kept with the creature wins", world.api.look("w1") === "over" && /^v\d/.test(world.api.version));
+}
+// each gene shows on the creature
+{
+  pond(1);
+  const text = (genome, over) => {
+    const spec = { id: "g" + over, species: "koi", stage: 4, variety: "kohaku", genome: { size: 1, shape: [1, 1], tail: "", crest: "", ...genome } };
+    if (over) aquarium.look(spec.id, "over");
+    return bake(spec, 4, "s1", 1).cells.map(c => c.slice(0, 3).join()).join(";");
+  };
+  for (const [gene, value] of [["girth", { shape: [1, 2] }], ["tail", { tail: "}" }], ["crest", { crest: "w" }]])
+    check(`${gene} shows, side and overhead`, [false, true].every(over => text(value, over) !== text({}, over)));
+}
+// a resident can be clicked: it has no record, so the tank says what it is
+{
+  const world = pond(3);
+  world.api.populate([]);
+  world.step(FPS);
+  const kind = world.api.resident("resident");
+  check("the resident shark says what it is", kind?.species === "hammerhead" && kind.nobody);
+  check("an unknown id is no resident", world.api.resident("nope") === null);
+  let hit = false;
+  for (let y = 4; y < H && !hit; y += 10) for (let x = 4; x < W && !hit; x += 10) hit = world.api.at(x, y) === "resident";
+  check("a click finds the resident shark", hit);
+  const found = new Set();
+  for (let y = 4; y < H; y += 10) for (let x = 4; x < W; x += 8) found.add(world.api.at(x, y));
+  check("small life can be clicked too", ["school", "sucker", "plankton"].every(k => found.has("wild:" + k) && world.api.resident("wild:" + k)?.wild === k));
+}
+// no spinning: over four minutes nothing is rotated, swimmers move mostly level, about-face rarely and stay in the water
+{
+  const world = pond(9);
+  world.api.populate(["koi", "koi", "hammerhead", "turtle", "manta_ray", "frog"].map((species, i) => ({ id: `m${i}`, species, stage: 9, temperament: ["shy", "curious", "lazy", "bold"][i % 4] })));
+  let across = 0, down = 0, turns = 0, lost = 0, fastTurns = 0;
+  const was = {}, facing = {};
+  for (let n = 0; n < 240 * FPS; n++) {
+    world.step(1);
+    for (const f of swimmers()) {
+      const id = f.spec.id;
+      if (f.spec.nobody) continue;
+      if (was[id]) {
+        across += Math.abs(f.x - was[id][0]);
+        down += Math.abs(f.y - was[id][1]);
+      }
+      if (facing[id] && f.face !== facing[id].face) {
+        turns++;
+        if (n - facing[id].at < 3 * FPS) fastTurns++;
+      }
+      if (!facing[id] || f.face !== facing[id].face) facing[id] = { face: f.face, at: facing[id] ? n : -1e9 };
+      was[id] = [f.x, f.y];
+      if (f.x < 0 || f.x > W || f.y < 0 || f.y > H) lost++;
+    }
+  }
+  console.log(`      level ${(across / down).toFixed(1)}x, ${(turns / 6 / 4).toFixed(1)} about-faces a minute each, missing ${lost}`);
+  check("swimmers move mostly level (across at least twice up and down)", across > 2 * down);
+  check("about-faces are rare (under 3 a minute each)", turns / 6 / 4 < 3);
+  check("no flip-flopping (never two about-faces within 3 s)", fastTurns === 0);
+  check("nobody leaves the water", lost === 0);
+  check("nothing is ever rotated", !/\.rotate\(/.test(code));
+}
+check("same seed, same run", JSON.stringify(roam("bold", 5)) === JSON.stringify(roam("bold", 5)));
+process.exit(failed ? 1 : 0);

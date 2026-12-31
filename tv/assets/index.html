@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Grotto</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#051a2a;color:#e8fbff;font:20px sans-serif}
+#pondCanvas{position:fixed;inset:0;width:100%;height:100%}
+#hand{position:fixed;font:bold 26px monospace;transform:translate(-50%,-50%);display:none;text-shadow:0 0 6px #000}
+#say{position:fixed;left:5%;right:5%;bottom:5%;padding:14px 20px;border:1px solid #4fd1c5;border-radius:12px;background:rgba(5,26,42,.85);display:none}
+</style>
+<body data-theme="tv-dark" class="grotto-open">
+<div id="hand">+</div>
+<div id="say"></div>
+<script src="aquarium.js"></script>
+<script src="creatures.js"></script>
+<script>
+// remote: arrows move a hand on the glass, select reads about a creature or taps the glass, menu/play switches view
+const A = window.aquarium, hand = document.getElementById('hand'), say = document.getElementById('say');
+localStorage.setItem('grotto-pond', JSON.stringify({swim: true, off: [], glow: 80, above: false}));
+A.set(true);
+A.populate(CREATURES);
+let x = innerWidth / 2, y = innerHeight / 2, hide = 0, hush = 0;
+function show(text) {
+  say.textContent = text;
+  say.style.display = 'block';
+  clearTimeout(hush);
+  hush = setTimeout(() => { say.style.display = 'none'; }, 9000);
+}
+window.tvKey = action => {
+  if (action === 'view') return void show(A.above(!A.above()) ? 'Pond from above' : 'Side view');
+  const step = {left: [-48, 0], right: [48, 0], up: [0, -48], down: [0, 48]}[action];
+  if (step) {
+    x = Math.min(Math.max(x + step[0], 20), innerWidth - 20);
+    y = Math.min(Math.max(y + step[1], 20), innerHeight - 20);
+  }
+  hand.style.display = 'block';
+  hand.style.left = x + 'px';
+  hand.style.top = y + 'px';
+  A.pointer(x, y);
+  clearTimeout(hide);
+  hide = setTimeout(() => { hand.style.display = 'none'; A.pointer(null); }, 8000);
+  if (action !== 'select') return;
+  const id = A.at(x, y), mine = CREATURES.find(c => c.id === id), it = mine || (id && A.resident(id));
+  if (!it) return void A.ripple(x, y);
+  const kind = KINDS[it.species];
+  if (kind) show((mine ? mine.name + ', ' : 'A resident ') + kind.label + '. ' + kind.fact);
+};
+</script>
