@@ -24,6 +24,7 @@ const scene = {
   resident: id => window.aquarium?.resident?.(id) ?? null,
   residents: () => window.aquarium?.residents?.() ?? [],
   above: on => window.aquarium?.above?.(on) ?? false,
+  depth: next => window.aquarium?.depth?.(next) ?? 'sunlit',
   zoom: next => window.aquarium?.zoom?.(next) ?? 1,
   focus: id => window.aquarium?.focus?.(id),
   where: id => window.aquarium?.where?.(id) ?? null,

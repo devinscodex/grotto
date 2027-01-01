@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.8'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.9'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -422,22 +422,23 @@ let canvas = null, tank = null, timer = 0, custom = null, pointed = null, deboun
 const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function settings() {
-  const usual = {off: [], glow: 65, above: true};
+  const usual = {off: [], glow: 65, above: true, depth: 'sunlit'};
   try { return {...usual, ...JSON.parse(localStorage.getItem(SAVED) || '{}')}; } catch { return usual; }
 }
 
 const WATER = {dark: ['#0f4f63', '#08304a', '#051a2a'], light: ['#e4f4f6', '#cbe6ec', '#b4d4dd'],
+  twilight: ['#0a2c48', '#061a2e', '#030d19'], midnight: ['#050d18', '#03070f', '#010308'],
   pondDark: ['#0d3b40', '#0a3038', '#07222c'], pondLight: ['#d9eee6', '#cbe4dc', '#bcd8d2']};
 
 // colours on this theme's water; far: how deep in the haze, 0 near .. 1 gone
-function tinter(light) {
+function tinter(light, depth) {
   const seen = new Map();
   return (colour, far = 0) => {
     const key = colour + far;
     let out = seen.get(key);
     if (!out) {
       const base = light ? mix(colour, '#0b2430', 0.45) : colour;
-      seen.set(key, (out = far ? mix(base, WATER[light ? 'light' : 'dark'][1], far) : base));
+      seen.set(key, (out = far ? mix(base, WATER[depth || (light ? 'light' : 'dark')][1], far) : base));
     }
     return out;
   };
@@ -566,10 +567,13 @@ function makeTank(width, height, cw, light) {
   const longest = Math.max(1, ...fish.map(long));
   for (const f of fish) f.z = 0.02 + 0.26 * (long(f) / longest) + f.z / 4;
   const resting = list.filter(isStill);
+  // below the sunlit layer there is no surface or sunbeam, and the drifting life glows
+  const depth = !pond && settings().depth !== 'sunlit' ? settings().depth : undefined;
+  if (depth) light = false;
   const eggs = resting.map((spec, i) => ({spec, stage: stageOf(spec), x: width * (0.08 + (0.84 * (i + 0.2 + 0.6 * seeded(spec.id)())) / resting.length)}));
   const rnd = seeded('life');
   return {
-    width, height, cw, light, cols, rows, land, pond, fish, eggs, time: 0, splash: null, ripples: [], tint: tinter(light), grid: screen(cols, rows),
+    width, height, cw, light, cols, rows, land, pond, depth, fish, eggs, time: 0, splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
     // small life that is nobody's: a school, drifting plankton, bubbles
     school: Array.from({length: width < 700 ? 4 : 7}, (_, i) => ({x: width * 0.3 + rnd() * 90, y: height * 0.3 + rnd() * 50, vx: 20, vy: 0, speed: 20 + rnd() * 14, ink: ['#b9d2e0', '#f2c14e', '#ef7f8f'][i % 3]})),
     plankton: Array.from({length: Math.min(60, Math.round((width * height) / 18000))}, () => ({x: rnd() * width, y: rnd() * height, phase: rnd() * 6.3, ch: ".'*+:"[Math.floor(rnd() * 5)]})),
@@ -791,7 +795,7 @@ function compose(t) {
   grid.clear();
   const night = !light && (new Date().getHours() >= 19 || new Date().getHours() < 7);
   // light falling from the surface, fading with depth
-  if (!light && !t.pond)
+  if (!light && !t.pond && !t.depth)
     for (let n = 0; n < 5; n++) {
       const top = cols * (n + 0.3) / 5 + Math.sin(time * 0.2 + n * 2.1) * 5;
       for (let y = 2; y < rows * 0.7; y++)
@@ -802,7 +806,7 @@ function compose(t) {
     // far things drift a little against the near ones
     const drift = Math.round(Math.sin(time * 0.05) * 3);
     for (const [x, y, ch, ink] of land.far) grid.put(x + drift, y, ch, tint(ink, 0.45));
-    for (let x = 0; x < cols; x++) {
+    for (let x = 0; !t.depth && x < cols; x++) {
       // a long swell with a short chop on it; crests stand a row higher and catch the light
       const wave = 0.7 * Math.sin(x * 0.17 - time * 1.1) + 0.3 * Math.sin(x * 0.41 + time * 0.9);
       grid.put(x, wave > 0.35 ? 0 : 1, wave > 0.7 ? '~' : wave > -0.3 ? '-' : '_', tint('#bff2fa', wave > 0.7 ? 0 : 0.45));
@@ -820,7 +824,7 @@ function compose(t) {
       }
   }
   for (const p of t.plankton) {
-    const glows = night && p.phase < 2.5;
+    const glows = t.depth ? p.phase < (t.depth === 'midnight' ? 4 : 2.5) : night && p.phase < 2.5;
     grid.put(Math.round(p.x / t.cw), Math.round(p.y / ROW), p.ch, glows ? '#7ff6e8' : tint('#9fc4c8', 0.45));
   }
   if (!t.pond) {
@@ -860,7 +864,7 @@ function draw() {
   const dpr = scale() * tank.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const water = ctx.createLinearGradient(0, 0, 0, tank.height);
-  WATER[tank.pond ? (tank.light ? 'pondLight' : 'pondDark') : tank.light ? 'light' : 'dark'].forEach((c, i) => water.addColorStop(i / 2, c));
+  WATER[tank.pond ? (tank.light ? 'pondLight' : 'pondDark') : tank.depth || (tank.light ? 'light' : 'dark')].forEach((c, i) => water.addColorStop(i / 2, c));
   ctx.fillStyle = water;
   ctx.fillRect(0, 0, tank.width, tank.height);
   compose(tank);
@@ -1051,6 +1055,15 @@ function resident(id) {
 const residents = () => (tank?.fish ?? []).filter(f => f.spec.nobody).map(f => ({...resident(f.spec.id), variety: f.spec.variety}));
 
 // read with no value; a boolean switches the whole tank between side view and the pond seen from above
+// which ocean layer the side view shows
+function depth(next) {
+  if (next !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), depth: next}));
+    build();
+  }
+  return settings().depth;
+}
+
 function above(on) {
   if (on !== undefined) {
     localStorage.setItem(SAVED, JSON.stringify({...settings(), above: on}));
@@ -1159,4 +1172,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, residents, set, focus, where, above, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, residents, set, focus, where, above, depth, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};

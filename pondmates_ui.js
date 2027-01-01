@@ -465,13 +465,78 @@ const moon = (now = Date.now()) => ['New moon', 'Waxing crescent', 'First quarte
 function settings() {
   const said = make('span', {className: 'sx-note', role: 'status', textContent: moon()});
   const tell = text => { said.textContent = [text, moon()].filter(Boolean).join(' · '); };
-  return make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'View'}, ...viewSwitch(), ...sizes(), ...sharkArt(tell), said);
+  return make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'View'}, ...viewSwitch(), ...depthSwitch(), ...sizes(), soundSwitch(), ...sharkArt(tell), said);
+}
+
+// water sound, made in the browser: soft filtered noise that swells, with a bubble now and then. Off until asked
+// for, and a browser only lets it start from a click.
+let audio = null, bubbles = 0;
+function sound(on) {
+  localStorage.setItem('grotto-sound', on ? '1' : '');
+  if (!on) {
+    clearTimeout(bubbles);
+    audio?.close();
+    audio = null;
+    return;
+  }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (audio || !Ctx) return;
+  audio = new Ctx();
+  const hiss = audio.createBuffer(1, audio.sampleRate * 4, audio.sampleRate), data = hiss.getChannelData(0);
+  for (let i = 0, last = 0; i < data.length; i++) data[i] = last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+  const bed = Object.assign(audio.createBufferSource(), {buffer: hiss, loop: true});
+  const low = Object.assign(audio.createBiquadFilter(), {type: 'lowpass'});
+  low.frequency.value = 340;
+  const level = audio.createGain();
+  // eases in over six seconds
+  level.gain.setValueAtTime(0.0001, audio.currentTime);
+  level.gain.exponentialRampToValueAtTime(0.32, audio.currentTime + 6);
+  const swell = audio.createOscillator(), depth = audio.createGain();
+  swell.frequency.value = 0.07;
+  depth.gain.value = 0.1;
+  swell.connect(depth).connect(level.gain);
+  bed.connect(low).connect(level).connect(audio.destination);
+  bed.start();
+  swell.start();
+  const bubble = () => {
+    if (!audio) return;
+    if (!document.hidden) {
+      const now = audio.currentTime, tone = audio.createOscillator(), gain = audio.createGain(), pitch = 300 + Math.random() * 500;
+      tone.frequency.setValueAtTime(pitch, now);
+      tone.frequency.exponentialRampToValueAtTime(pitch * 2.2, now + 0.09);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.014, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(now);
+      tone.stop(now + 0.12);
+    }
+    bubbles = setTimeout(bubble, 5000 + Math.random() * 13000);
+  };
+  bubble();
+}
+// silent while the tab is out of sight
+document.addEventListener?.('visibilitychange', () => audio?.[document.hidden ? 'suspend' : 'resume']());
+// left on last time: start again at the first click
+if (localStorage.getItem('grotto-sound')) document.addEventListener?.('click', () => { if (localStorage.getItem('grotto-sound')) sound(true); }, {once: true});
+
+function soundSwitch() {
+  const on = !!localStorage.getItem('grotto-sound');
+  return btn(on ? 'Sound off' : 'Water sound', () => { sound(!on); draw(); });
 }
 
 // the whole tank from the side, or the pond from above
 function viewSwitch() {
   if (!host.pond.above) return [];
   return [btn(host.pond.above() ? 'Side view' : 'Pond from above', () => { host.pond.above(!host.pond.above()); draw(); })];
+}
+
+// the ocean's layers, from the side: light goes as you go down
+const DEPTHS = {sunlit: ['Sunlit', '0 to 200 m'], twilight: ['Twilight', '200 to 1,000 m'], midnight: ['Midnight', '1,000 to 4,000 m']};
+function depthSwitch() {
+  if (!host.pond.depth || host.pond.above?.()) return [];
+  const all = Object.keys(DEPTHS), at = host.pond.depth(), [name, metres] = DEPTHS[at];
+  return [Object.assign(btn(`Depth: ${name}`, () => { host.pond.depth(all[(all.indexOf(at) + 1) % all.length]); draw(); }), {title: `${name} zone, ${metres}`})];
 }
 
 // how large the creatures are drawn
