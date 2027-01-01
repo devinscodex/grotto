@@ -276,6 +276,20 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   check("a watched creature has a place", ["top", "middle", "floor"].includes(seen.place) && world.api.where("nope") === null);
   check("the art kept with the creature wins", world.api.look("w1") === "over" && /^v\d/.test(world.api.version));
 }
+// bigger drawing means less water to the same glass, and clicks still find who is there
+{
+  const world = pond(6);
+  world.api.populate([{ id: "z1", species: "hammerhead", stage: 3 }]);
+  const look = () => {
+    world.step(1);
+    for (let y = 4; y < H; y += 8) for (let x = 4; x < W; x += 8) if (world.api.at(x, y) === "z1") return [x, y];
+    return null;
+  };
+  check("size is kept within bounds", world.api.zoom() === 1 && world.api.zoom(9) === 2 && world.api.zoom(0.1) === 0.7);
+  world.api.zoom(1.5);
+  const at = look(), fish = swimmers().find(f => f.spec.id === "z1");
+  check("a bigger creature is found where it is drawn", at !== null && Math.abs(at[0] - fish.x * 1.5) < 400 && Math.abs(at[1] - fish.y * 1.5) < 150);
+}
 // each gene shows on the creature
 {
   pond(1);

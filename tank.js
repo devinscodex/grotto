@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.3'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.4'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -851,7 +851,7 @@ function compose(t) {
 function draw() {
   if (!canvas || !tank) return;
   const ctx = canvas.getContext('2d');
-  const dpr = scale();
+  const dpr = scale() * tank.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const water = ctx.createLinearGradient(0, 0, 0, tank.height);
   WATER[tank.pond ? (tank.light ? 'pondLight' : 'pondDark') : tank.light ? 'light' : 'dark'].forEach((c, i) => water.addColorStop(i / 2, c));
@@ -879,7 +879,9 @@ function build() {
   ctx.font = FONT;
   const before = tank;
   baked.clear();
-  tank = makeTank(width, height, ctx.measureText('M').width, (document.body.dataset.theme || '').endsWith('-light'));
+  const size = zoomed();
+  tank = makeTank(width / size, height / size, ctx.measureText('M').width, (document.body.dataset.theme || '').endsWith('-light'));
+  tank.zoom = size;
   // whoever was already in the water stays where it was
   for (const f of tank.fish) {
     const was = before?.fish.find(o => o.spec.id === f.spec.id);
@@ -887,6 +889,18 @@ function build() {
   }
   dim();
   draw();
+}
+
+// how large everything is drawn: the same water in bigger or smaller characters
+const ZOOM = [0.7, 2];
+const zoomed = () => clamp(Number(settings().zoom) || 1, ...ZOOM);
+// read with no value; a number is the new size, kept in this browser
+function zoom(next) {
+  if (next !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), zoom: clamp(Math.round(next * 20) / 20, ...ZOOM)}));
+    build();
+  }
+  return zoomed();
 }
 
 // half as bright behind a conversation; full strength in the Grotto, which is for looking at them
@@ -974,7 +988,7 @@ function set(on) {
 function local(clientX, clientY) {
   if (!canvas || !tank) return null;
   const r = canvas.getBoundingClientRect();
-  return {x: clientX - r.left, y: clientY - r.top};
+  return {x: (clientX - r.left) / tank.zoom, y: (clientY - r.top) / tank.zoom};
 }
 
 // id of the creature under the point, topmost first; one's own before the residents
@@ -1136,4 +1150,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, set, focus, where, above, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, set, focus, where, above, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};

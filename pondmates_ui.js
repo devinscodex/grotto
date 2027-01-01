@@ -460,6 +460,7 @@ function care(water) {
       return b;
     }),
     ...viewSwitch(),
+    ...sizes(),
     ...sharkArt(tell),
     said);
   return bar;
@@ -469,6 +470,13 @@ function care(water) {
 function viewSwitch() {
   if (!host.pond.above) return [];
   return [btn(host.pond.above() ? 'Side view' : 'Pond from above', () => { host.pond.above(!host.pond.above()); draw(); })];
+}
+
+// how large the creatures are drawn
+function sizes() {
+  if (!host.pond.zoom) return [];
+  const step = (label, title, by) => Object.assign(btn(label, () => host.pond.zoom(host.pond.zoom() * by)), {title});
+  return [step('Smaller', 'Draw everything smaller', 1 / 1.2), step('Bigger', 'Draw everything bigger', 1.2)];
 }
 
 // a drawing of one's own for the sharks, kept in this browser

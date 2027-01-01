@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
             case KeyEvent.KEYCODE_ENTER: return "select";
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return "view";
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: return "bigger";
+            case KeyEvent.KEYCODE_MEDIA_REWIND: return "smaller";
             default: return null;
         }
     }

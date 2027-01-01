@@ -23,6 +23,7 @@ const scene = {
   at: (x, y) => window.aquarium?.at?.(x, y) ?? null,
   resident: id => window.aquarium?.resident?.(id) ?? null,
   above: on => window.aquarium?.above?.(on) ?? false,
+  zoom: next => window.aquarium?.zoom?.(next) ?? 1,
   focus: id => window.aquarium?.focus?.(id),
   where: id => window.aquarium?.where?.(id) ?? null,
   version: () => window.aquarium?.version,

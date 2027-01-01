@@ -176,8 +176,8 @@ label();
 window.aquarium.set(true);
 // a first visit brings a creature of one's own; its genome is new, so no two visitors' are alike
 if (localStorage.getItem(KEY) === null) {
-  const species = ['koi', 'hammerhead', 'turtle', 'manta_ray', 'frog', 'jellyfish'];
-  const [first] = (await call('adopt', {species: species[random(species.length)]})).creatures;
+  // a hammerhead: a pup swims from its first day, where most kinds start as eggs on the floor
+  const [first] = (await call('adopt', {species: 'hammerhead'})).creatures;
   say.textContent = `${first.name} is yours: ${DEX[first.species].label}, ${first.stage.toLowerCase()}. It grows on the days you visit.`;
 }
 open();

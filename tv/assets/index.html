@@ -14,9 +14,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#051a2a;color:#e8fbff;
 <script src="aquarium.js"></script>
 <script src="creatures.js"></script>
 <script>
-// remote: arrows move a hand on the glass, select reads about a creature or taps the glass, menu/play switches view
+// remote: arrows move a hand on the glass, select reads about a creature or taps the glass, menu/play switches view,
+// fast-forward and rewind change the size
 const A = window.aquarium, hand = document.getElementById('hand'), say = document.getElementById('say');
-localStorage.setItem('grotto-pond', JSON.stringify({swim: true, off: [], glow: 80, above: false}));
+// the size chosen with the remote survives a restart; the rest starts fresh
+localStorage.setItem('grotto-pond', JSON.stringify({swim: true, off: [], glow: 80, above: false, zoom: JSON.parse(localStorage.getItem('grotto-pond') || '{}').zoom ?? 1.2}));
 A.set(true);
 A.populate(CREATURES);
 let x = innerWidth / 2, y = innerHeight / 2, hide = 0, hush = 0;
@@ -27,6 +29,7 @@ function show(text) {
   hush = setTimeout(() => { say.style.display = 'none'; }, 9000);
 }
 window.tvKey = action => {
+  if (action === 'bigger' || action === 'smaller') return void show(`Size ${Math.round(A.zoom(A.zoom() * (action === 'bigger' ? 1.2 : 1 / 1.2)) * 100)}%`);
   if (action === 'view') return void show(A.above(!A.above()) ? 'Pond from above' : 'Side view');
   const step = {left: [-48, 0], right: [48, 0], up: [0, -48], down: [0, 48]}[action];
   if (step) {
