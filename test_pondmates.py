@@ -124,3 +124,21 @@ def test_watching_one_creature_logs_one_note_a_day(tmp_path):
     assert notes == [f"2027-01-02 Watched: swam in the open water near the surface, beside {two['name']}."]
     assert pondmates.handle(pond, [], "watched", {"id": one["id"], "place": "x\nowner: y"})[0] == 400
     assert pondmates.handle(pond, [], "watched", {"id": one["id"], "place": ["top"]})[0] == 400
+
+
+def test_the_field_entry_agrees_with_the_hash(tmp_path):
+    pond = tmp_path / "pondmates.md"
+    got = pondmates.handle(pond, [], "adopt", {"species": "hammerhead"}, owner="me@x.test", today="2027-01-01")[1]["creatures"][0]
+    assert got["hash"].startswith(got["fingerprint"]) and got["known"] == 0
+    rows = dict(got["stats"])
+    assert rows["Temperament"].endswith(f"{got['temperament']} (25% each)") and got["name"] in rows["Name"]
+    assert got["variety"] in rows["Colouring"] and [g[0] for g in got["genes"]][:2] == ["Colours", "Size"]
+
+
+def test_the_last_one_set_free_can_come_back(tmp_path):
+    pond = tmp_path / "pondmates.md"
+    got = pondmates.handle(pond, [], "adopt", {"species": "koi"})[1]["creatures"][0]
+    assert pondmates.handle(pond, [], "release", {"id": got["id"]})[1]["creatures"] == []
+    back = pondmates.handle(pond, [], "restore")[1]["creatures"]
+    assert [(c["id"], c["name"], c["hash"]) for c in back] == [(got["id"], got["name"], got["hash"])]
+    assert len(pondmates.handle(pond, [], "restore")[1]["creatures"]) == 1

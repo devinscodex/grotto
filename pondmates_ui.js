@@ -1,7 +1,9 @@
 // Grotto view: the creatures swim in a tank, each with a record, and a dex of every species and stage.
-// Pondmates.mount(element, {call, earn, menu}) draws it. call(action, payload) resolves to the server's view, `earn` is a
-// sentence saying what makes a creature grow, menu(event, [[label, act]]) shows a context menu and the optional
-// everyone() resolves to {rows} of all owners' creatures. pond is the live scene: at, ripple, portrait. Sketches, facts and tints come with the data.
+// The water fills the element; one button opens a drawer with everything else.
+// Pondmates.mount(element, {call, earn, unit, menu, pond}) draws it. call(action, payload) resolves to the server's view,
+// `earn` is a sentence saying what makes a creature grow and `unit` names one such step, menu(event, [[label, act]]) shows
+// a context menu, the optional everyone() resolves to {rows} of all owners' creatures and `extras` is an element of the
+// host's own for the drawer. pond is the live scene: at, ripple, portrait. Sketches, facts and tints come with the data.
 // Text is only ever set as text, never parsed as HTML.
 (() => {
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -48,35 +50,42 @@ const art = c => {
   return pre;
 };
 
-let body, data, host, view = 'tank';
+let body, data, host, shelf, toggle, water, view = 'tank';
 // how marine biology sorts water life by the way it lives, in the order of the dex
 const GROUPS = {Driftlings: 'Plankton: drifters that the water carries.', Deeplings: 'Nekton: swimmers that go where they choose.',
   Tidekin: 'Benthos: life on the bottom and the shore.', Pondkin: 'Fresh water.'};
 const inOrder = () => Object.keys(data.dex).sort((a, b) => Object.keys(GROUPS).indexOf(data.dex[a].group) - Object.keys(GROUPS).indexOf(data.dex[b].group));
 let story = null;  // {key, at} while a scene is open
 
+const complain = e => shelf.prepend(make('p', {className: 'sx-err', textContent: e.message}));
 async function send(action, payload) {
   try { data = await host.call(action, payload); draw(); }
-  catch (e) { draw(); body.prepend(make('p', {className: 'sx-err', textContent: e.message})); }
+  catch (e) { draw(); complain(e); }
 }
 
 const find = key => body.querySelector(`[data-id="${CSS.escape(key)}"]`);
 const called = c => c.alias || c.name;
 const nickname = c => { const alias = prompt(`Nickname for ${c.name} (empty to clear)`, c.alias); if (alias !== null) send('alias', {id: c.id, alias}); };
 const rest = c => send('rest', {id: c.id});
-let picked = '', freed = '';  // the tile that is open, and who was just set free
-// a glass host keeps the last one set free, so it offers undo in place of a question
-const release = c => {
-  if (host.glass) { freed = called(c); picked = ''; host.reveal?.(); return send('release', {id: c.id}); }
-  if (confirm(`Release ${called(c)}? Its life log goes with it.`)) send('release', {id: c.id});
+let picked = '', freed = '';  // whose card is open, and who was just set free
+const reveal = on => {
+  body.classList.toggle('shelf', on);
+  toggle.ariaExpanded = String(on);
+  if (on && data) draw();
 };
-// open one creature's full record
-const openRecord = c => {
-  host.reveal?.();
-  if (host.glass) { picked = c.id; view = 'tank'; draw(); }
-  const card = find(c.id);
-  card.querySelector('details').open = true;  // the life log
-  card.scrollIntoView({block: 'nearest'});
+// one creature's card, whether it was picked in the water or from its tile; '' goes back to the tiles
+const openCard = id => {
+  picked = id;
+  view = 'tank';
+  reveal(true);
+  shelf.scrollTop = 0;
+};
+// the last one set free is kept, so there is an undo in place of a question
+const release = c => {
+  freed = called(c);
+  picked = '';
+  reveal(true);
+  send('release', {id: c.id});
 };
 // this one creature's art, stepped through whatever its kind has at this stage
 const ARTS = {line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic'};
@@ -84,7 +93,7 @@ const swaps = c => host.pond.draws(c.species) && host.pond.looks(c.species, c.le
 // below a young adult the Realistic drawing cannot be read, so the line one shows: say so
 const artName = c => `Art: ${ARTS[host.pond.look(c.id)]}${host.pond.look(c.id) === 'real' && c.level < 2 ? ' (line until grown)' : ''}`;
 // a resident's choice stays in this browser; your own creature's is kept with its record
-const keepArt = (c, art) => host.call('art', {id: c.id, art}).then(d => { data = d; }, e => body.prepend(make('p', {className: 'sx-err', textContent: e.message})));
+const keepArt = (c, art) => host.call('art', {id: c.id, art}).then(d => { data = d; }, complain);
 const nextArt = c => {
   const all = host.pond.looks(c.species, c.level), art = all[(all.indexOf(host.pond.look(c.id)) + 1) % all.length];
   host.pond.look(c.id, art);
@@ -94,13 +103,14 @@ const nextArt = c => {
 const swapArt = c => { nextArt(c); draw(); };
 
 const creatureMenu = c => e => host.menu(e, [
-  ['Open record', () => openRecord(c)],
-  ['Dex entry', () => { view = 'dex'; story = null; chosen = c.species; draw(); find(c.species).scrollIntoView(); }],
+  ['Open record', () => openCard(c.id)],
+  ['Dex entry', () => guide(c.species)],
   ['Nickname', () => nickname(c)],
   ...(swaps(c) ? [[artName(c), () => swapArt(c)]] : []),
   [c.resting ? 'Let it swim' : 'Rest', () => rest(c)],
-  [host.glass ? 'Set free' : 'Release', () => release(c)],
+  ['Set free', () => release(c)],
 ]);
+const guide = species => { view = 'dex'; story = null; chosen = species; reveal(true); find(species)?.scrollIntoView(); };
 
 // a creature the pond can draw gets the same drawing on its card
 function likeness(c) {
@@ -121,12 +131,52 @@ function note(c) {
   return make('div', {className: 'pm-note'}, fact.fact + ' ', make('a', {href: fact.source, target: '_blank', rel: 'noopener', className: 'sx-note', textContent: 'Source'}));
 }
 
-// once a second while the tank is up, count the time each creature spends swimming in view
-function watch(water, learned) {
-  const sending = new Set();
+// What this one does, counted in this browser while the tank is up: where it swims, who is beside it, how it reacts
+const HABITS = 'grotto-habits';
+const WHERE = {top: 'near the surface', middle: 'in the middle water', floor: 'low over the floor'};
+const REACTS = {glass: 'came to the glass', bolt: 'darted off', hide: 'took cover', edge: 'kept to the edge', rest: 'settled to rest', cross: 'crossed the tank'};
+const habits = () => JSON.parse(localStorage.getItem(HABITS) || '{}');
+function tally(was) {
+  const all = habits(), kept = {};
+  for (const c of data.creatures) {
+    const h = kept[c.id] = all[c.id] || {s: 0, at: {}, near: {}, did: {}};
+    const doing = host.pond.doing(c.id), at = doing && host.pond.where(c.id);
+    if (!at) continue;
+    h.s += 1;
+    // from above there is no depth to speak of
+    if (!host.pond.above?.()) h.at[at.place] = (h.at[at.place] || 0) + 1;
+    if (at.near) h.near[at.near] = (h.near[at.near] || 0) + 1;
+    if (doing !== was.get(c.id) && REACTS[doing]) h.did[doing] = (h.did[doing] || 0) + 1;
+    was.set(c.id, doing);
+  }
+  localStorage.setItem(HABITS, JSON.stringify(kept));
+}
+
+// the notes on this individual, in words; only what has been seen
+function habitNotes(c) {
+  const h = habits()[c.id], top = counts => Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  const long = s => (s < 120 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
+  const lines = [];
+  if (h && h.s >= 60) {
+    const place = top(h.at), all = Object.values(h.at).reduce((a, b) => a + b, 0);
+    if (place) lines.push(`Usually ${WHERE[place[0]]}, ${Math.round(100 * place[1] / all)}% of the time.`);
+    const friend = data.creatures.find(x => x.id === top(h.near)?.[0]);
+    if (friend) lines.push(`Most often beside ${called(friend)}.`);
+    const did = Object.entries(h.did).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${REACTS[k]} ×${n}`);
+    if (did.length) lines.push(`Seen: ${did.join(', ')}.`);
+    lines.push(`From ${long(h.s)} of watching.`);
+  } else lines.push(`Habits show after a minute in the water with you${h?.s ? `; ${h.s} seconds so far` : ''}.`);
+  return make('div', {className: 'pm-habits'}, make('h5', {textContent: 'About this one'}), ...lines.map(textContent => make('div', {textContent})));
+}
+
+// once a second while the tank is up, count what each creature does and how long it has swum in view
+function watch(learned) {
+  const sending = new Set(), was = new Map(), tank = water;
   const timer = setInterval(() => {
-    if (!water.isConnected) return clearInterval(timer);
-    if (document.hidden || !water.offsetParent) return;
+    if (!tank.isConnected) return clearInterval(timer);
+    if (document.hidden || !tank.offsetParent) return;
+    label();
+    tally(was);
     const time = JSON.parse(localStorage.getItem(WATCHED) || '{}');
     for (const c of data.creatures) {
       if (recorded(c) || !host.pond.doing(c.id)) continue;
@@ -136,15 +186,9 @@ function watch(water, learned) {
       host.call('observe', {id: c.id, note: 'habit'}).then(d => {
         data = d;
         const now = d.creatures.find(x => x.id === c.id);
-        if (now && water.isConnected) {
-          const old = find(c.id);  // a glass host shows one record at a time
-          if (old) {
-            const card = record(now);
-            card.querySelector('details').open = old.querySelector('details').open;
-            old.replaceWith(card);
-          }
-          learned.textContent = `Note recorded for ${called(now)}.`;
-        }
+        if (!now || !tank.isConnected) return;
+        if (picked === c.id) draw();
+        learned.textContent = `Note recorded for ${called(now)}.`;
       }).catch(e => { learned.textContent = e.message; }).finally(() => sending.delete(c.id));
     }
     const next = JSON.stringify(time);
@@ -161,12 +205,20 @@ function fieldEntry(c) {
     ...part('Specimen', list([
       ['Number', `No. ${String(inOrder().indexOf(c.species) + 1).padStart(2, '0')} · ${kind.group}`],
       ['Species', kind.label + ' · ', make('em', {textContent: kind.latin})],
-      ['Age here', `${c.known} day${c.known === 1 ? '' : 's'} · ${c.points} visit${c.points === 1 ? '' : 's'} · ${c.stage}`],
+      ['Age here', `${c.known} day${c.known === 1 ? '' : 's'} · ${c.points} ${host.unit}${c.points === 1 ? '' : 's'} · ${c.stage}`],
       ['Traits (play)', [c.temperament, c.traits].filter(Boolean).join(', ')]])),
     ...part('Genome', list(c.genes.map(([k, v, odds]) => [k, ...(Array.isArray(v) ? v.flatMap(ink => [swatch(ink), ink + ' ']) : [v + ' ']), make('small', {textContent: `(${odds})`})]))),
     ...part('Marine biology · sourced', facts(kind)),
     ...part('Hash', make('code', {textContent: c.hash}), list(c.stats),
-      make('p', {className: 'sx-note', textContent: 'The genes are rolled at random when it arrives. SHA-256 of genes, birth time and id then settles the name, colouring and temperament.'})));
+      make('p', {className: 'sx-note', textContent: c.sealed})));
+}
+
+// a fold that stays as it was left when the card is drawn again
+const opened = new Set();
+function fold(details, name) {
+  details.open = opened.has(name);
+  details.ontoggle = () => opened[details.open ? 'add' : 'delete'](name);
+  return details;
 }
 
 function record(c) {
@@ -178,16 +230,16 @@ function record(c) {
     make('div', {className: 'sx-note', textContent: [data.dex[c.species].label, c.variety, c.stage, `born ${c.born}`].filter(Boolean).join(' · ')}),
     bar, make('div', {className: 'sx-note', textContent: next}),
     note(c),
+    habitNotes(c),
     make('div', {className: 'pm-note', textContent: c.log?.findLast(entry => entry.includes(' Watched: ')) ?? ''}),
-    make('div', {className: 'sx-note', textContent: c.fingerprint ? `record ${c.fingerprint}` : ''}),
-    make('div', {className: 'sx-note', textContent: c.created ? `made ${c.created.slice(0, 16).replace('T', ' ')} by ${c.owner}` : ''}),
-    make('details', {}, make('summary', {textContent: 'Life log'}), ...c.log.map(line => make('p', {textContent: line}))),
-    ...(c.hash ? [fieldEntry(c)] : []),
+    ...(c.hash ? [fold(fieldEntry(c), 'entry')] : []),
+    fold(make('details', {}, make('summary', {textContent: 'Life log'}), ...c.log.map(line => make('p', {textContent: line}))), 'log'),
     make('div', {className: 'pm-actions'},
+      ...(inWater(c) ? [showMe(c.id), btn('Watch', () => { reveal(false); study(c); })] : []),
       ...(swaps(c) ? [btn(artName(c), () => swapArt(c))] : []),
       btn('Nickname', () => nickname(c)),
       btn(c.resting ? 'Let it swim' : 'Rest', () => rest(c)),
-      btn(host.glass ? 'Set free' : 'Release', () => release(c))));
+      btn('Set free', () => release(c))));
   card.dataset.id = c.id;
   return card;
 }
@@ -236,7 +288,7 @@ function scene(key, at = 0) {
     make('div', {className: 'pm-actions pm-choices'},
       ...(at ? [btn('Back', () => go(key, at - 1))] : []),
       last ? btn(`Next: ${data.dex[next].label}`, () => go(next, 0)) : btn('Go on', () => go(key, at + 1)),
-      btn('Close the notes', () => { story = null; chosen = key; draw(); find(key).scrollIntoView(); }),
+      btn('Close the notes', () => guide(key)),
       make('a', {href: stage.source, target: '_blank', rel: 'noopener', className: 'sx-note', textContent: 'Source'}))];
 }
 
@@ -333,20 +385,9 @@ function dex() {
     make('div', {className: 'pm-guide'}, list, (inMuseum() ? exhibit : entry)(chosen))];
 }
 
-// The tank is a window onto the host's live pond (host.pond): click water to ripple it, a creature for its record,
+// The tank is a window onto the host's live pond (host.pond): click water to ripple it, a creature for its card,
 // right-click it for its menu.
-// what a click on the water does, and the cursor that says so: [label, title]
-const TOOLS = {info: ['Info', 'Click a creature to read about it'], tap: ['Tap the glass', 'Click the water to ripple it']};
-let tool = 'info';
 let studying = 0;
-// drawn twice, dark under light, so a cursor reads on any water; [shapes, hotspot]
-const CURSORS = Object.fromEntries(Object.entries({
-  info: ['<circle cx="13" cy="13" r="9"/><path d="M20 20l9 9M13 12v6M13 8v1"/>', '13 13'],
-  tap: ['<path d="M11 28v-6l-5-6c-1-2 1-4 3-2l3 3V5c0-3 4-3 4 0v9l8 2c2 1 2 2 2 4l-2 8z"/><path d="M7 7a8 8 0 0 1 3-4M20 3a8 8 0 0 1 3 4"/>', '14 4'],
-}).map(([name, [shapes, spot]]) => {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#05121a" stroke-width="5">${shapes}</g><g stroke="#e8fbff" stroke-width="2">${shapes}</g></svg>`;
-  return [name, `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${spot}, pointer`];
-}));
 
 // the small life of the Grotto: [name, what the source says, source]
 const WILD = {
@@ -354,89 +395,40 @@ const WILD = {
   sucker: ['Suckermouth catfish', 'Plecostomus feed on algae, plants, invertebrates and small fish, and live in fresh and brackish water.', 'https://nationalzoo.si.edu/animals/suckermouth-catfish'],
   plankton: ['Plankton', 'Plankton drift with tides and currents; they cannot swim well enough to move against them.', 'https://oceanservice.noaa.gov/facts/plankton.html'],
 };
-// a resident has no record: its kind's notes, and the art it wears in this browser
-function about(water, r, x, y) {
-  if (r.wild) {
-    const [name, fact, href] = WILD[r.wild];
-    const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About ${name}`},
-      make('header', {}, make('strong', {textContent: name})),
-      make('p', {textContent: fact}),
-      make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'}),
-      make('div', {className: 'pm-actions'}, btn('Close', () => card.remove())));
-    return float(water, card, x, y);
-  }
-  const kind = data.dex[r.species];
-  const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About the resident ${kind.label}`},
-    make('header', {}, make('strong', {textContent: kind.label}), make('span', {className: 'pm-chip', textContent: kind.group, title: GROUPS[kind.group]})),
-    make('em', {textContent: kind.latin}),
-    make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}),
-    facts(kind),
-    make('div', {className: 'pm-actions'},
-      btn('Field guide', () => { host.reveal?.(); view = 'dex'; story = null; chosen = r.species; draw(); }),
-      ...(swaps(r) ? [btn(artName(r), () => { nextArt(r); about(water, r, x, y); })] : []),
-      btn('Close', () => card.remove())));
-  float(water, card, x, y);
-}
-
-function float(water, card, x, y) {
-  water.querySelector('.pm-peek')?.remove();
-  const box = water.getBoundingClientRect();
+// the small life has no record: a short card in the water beside it
+function about(wild, x, y) {
+  const [name, fact, href] = WILD[wild], box = water.getBoundingClientRect();
+  const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About ${name}`},
+    make('strong', {textContent: name}),
+    make('p', {textContent: fact}),
+    make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'}),
+    make('div', {className: 'pm-actions'}, btn('Close', () => card.remove())));
   card.onpointerdown = e => e.stopPropagation();
   water.append(card);
   card.style.left = Math.max(8, Math.min(x - box.left + 16, box.width - card.offsetWidth - 8)) + 'px';
   card.style.top = Math.max(8, Math.min(y - box.top + 16, box.height - card.offsetHeight - 8)) + 'px';
 }
 
-// the Info tool's card, floating in the water beside the creature
-function peek(water, c, x, y) {
-  water.querySelector('.pm-peek')?.remove();
-  if (!c) return;
-  const kind = data.dex[c.species];
-  const next = c.next ? `${c.points} of ${c.next.at} to ${c.next.stage}` : 'fully grown';
-  const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About ${called(c)}`},
-    make('header', {}, make('strong', {textContent: called(c)}), make('span', {className: 'pm-chip', textContent: kind.group, title: GROUPS[kind.group]})),
-    likeness(c),
-    make('div', {}, kind.label, ' · ', make('em', {textContent: kind.latin})),
-    make('div', {className: 'sx-note', textContent: `${c.stage} · born ${c.born} · ${next}`}),
-    make('progress', {max: c.next ? c.next.at : 1, value: c.next ? c.points : 1, ariaLabel: next}),
-    // behaviour is the note that watching records, shown under the table
-    facts(kind, NOTE_ROWS.filter(([field]) => field !== 'behaviour')),
-    note(c),
-    make('div', {className: 'pm-note', textContent: c.log?.findLast(entry => entry.includes(' Watched: ')) ?? ''}),
-    make('div', {className: 'sx-note', textContent: c.fingerprint ? `record ${c.fingerprint}` : ''}),
-    make('div', {className: 'pm-actions'},
-      btn('Full record', () => openRecord(c)),
-      btn('Field guide', () => { host.reveal?.(); view = 'dex'; story = null; chosen = c.species; draw(); }),
-      // the card stays open, and shows the change
-      ...(swaps(c) ? [btn(artName(c), () => { nextArt(c); find(c.id)?.replaceWith(record(c)); peek(water, c, x, y); })] : []),
-      ...(host.pond.draws(c.species) && !c.resting ? [btn('Watch', () => { card.remove(); study(water, c); })] : []),
-      btn('Nickname', () => nickname(c)),
-      btn('Close', () => card.remove())));
-  float(water, card, x, y);
-}
-
 // twenty seconds with one creature: it is marked in the water, and a note on it goes in its life log
-function study(water, c) {
+function study(c) {
   clearInterval(studying);
-  const say = water.parentNode.querySelector('.pm-learned');
+  const say = body.querySelector('.pm-learned'), tank = water;
   let left = WATCH_S;
   host.pond.focus(c.id);
   say.textContent = `Watching ${called(c)}… ${left}`;
   studying = setInterval(() => {
-    const at = water.isConnected && host.pond.where(c.id);
+    const at = tank.isConnected && host.pond.where(c.id);
     if (!at) {
       clearInterval(studying);
       host.pond.focus(null);
-      return void (say.textContent = water.isConnected ? `Lost sight of ${called(c)}.` : '');
+      return void (say.textContent = tank.isConnected ? `Lost sight of ${called(c)}.` : '');
     }
     if (document.hidden || --left > 0) return void (say.textContent = `Watching ${called(c)}… ${left}`);
     clearInterval(studying);
     host.pond.focus(null);
     host.call('watched', {id: c.id, ...at}).then(d => {
       data = d;
-      const now = d.creatures.find(x => x.id === c.id);
-      find(c.id)?.replaceWith(record(now));
-      say.textContent = now.log.findLast(entry => entry.includes(' Watched: ')) ?? '';
+      say.textContent = d.creatures.find(x => x.id === c.id).log.findLast(entry => entry.includes(' Watched: ')) ?? '';
     }, e => { say.textContent = e.message; });
   }, 1000);
 }
@@ -449,61 +441,31 @@ function version(bar) {
   host.pond.latest?.().then(theirs => { if (theirs && theirs !== mine) bar.append(btn(`Grotto ${theirs} is ready: reload`, () => location.reload())); }, () => {});
 }
 
-function tank() {
-  const water = make('div', {className: 'pm-tank', title: TOOLS[tool][1]});
-  const creature = e => data.creatures.find(c => c.id === host.pond.at(e.clientX, e.clientY));
+function listen() {
+  const creature = e => data?.creatures.find(c => c.id === host.pond.at(e.clientX, e.clientY));
   // creatures swim past the edges of the box, so the whole view listens, not the box alone
   const free = e => water.offsetParent && !e.target.closest('button,a,input,select,label,summary,.pm-card,.pm-peek,.pm-shelf');
   const around = body.parentElement || body; // the floor's creatures lie below the view itself
   around.onpointerdown = e => {
     if (e.button !== 0 || !free(e)) return;
-    const c = creature(e);
-    // a glass host has no tools: a creature opens its card, open water ripples
-    const use = host.glass ? 'info' : tool;
-    const r = !c && use === 'info' && host.pond.resident?.(host.pond.at(e.clientX, e.clientY));
-    if (r) about(water, r, e.clientX, e.clientY);
-    else if (use === 'info' && (c || !host.glass)) peek(water, c, e.clientX, e.clientY);
-    else {
-      water.querySelector('.pm-peek')?.remove();
-      host.pond.ripple(e.clientX, e.clientY);
-    }
+    const id = host.pond.at(e.clientX, e.clientY), mine = creature(e), r = !mine && id && host.pond.resident?.(id);
+    water.querySelector('.pm-peek')?.remove();
+    if (r?.wild) about(r.wild, e.clientX, e.clientY);
+    else if (mine || r) openCard(id);
+    else host.pond.ripple(e.clientX, e.clientY);
   };
-  water.style.cursor = host.glass ? '' : CURSORS[tool];
-  if (host.glass) water.title = '';
   around.oncontextmenu = e => { const c = free(e) && creature(e); if (c) creatureMenu(c)(e); };
-  return water;
 }
 
 // phase of the real moon, counted in 29.53-day cycles from the new moon of 2000-01-06 18:14 UTC
 const moon = (now = Date.now()) => ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'][
   Math.round((now - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530589 * 8) % 8];
 
-// Care is for its own sake: nothing gets hungry, and nothing is lost by leaving it alone.
-function care(water) {
-  const said = make('span', {className: 'sx-note'});
-  said.setAttribute('role', 'status');
+// how the water is shown: view, size, a drawing of one's own
+function settings() {
+  const said = make('span', {className: 'sx-note', role: 'status', textContent: moon()});
   const tell = text => { said.textContent = [text, moon()].filter(Boolean).join(' · '); };
-  tell('');
-  const bar = make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'Care'},
-    ...Object.entries(host.glass ? {} : TOOLS).map(([id, [label, title]]) => {
-      const b = btn(label, () => {
-        tool = id;
-        for (const other of b.parentNode.querySelectorAll('[data-tool]')) other.ariaPressed = String(other === b);
-        water.style.cursor = CURSORS[id];
-        water.title = title;
-        water.querySelector('.pm-peek')?.remove();
-        tell(id !== 'info' && host.pond.still() ? 'Turn Moving on first.' : title + '.');
-      });
-      b.dataset.tool = id;
-      b.ariaPressed = String(tool === id);
-      b.style.cursor = CURSORS[id];
-      return b;
-    }),
-    ...viewSwitch(),
-    ...sizes(),
-    ...sharkArt(tell),
-    said);
-  return bar;
+  return make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'View'}, ...viewSwitch(), ...sizes(), ...sharkArt(tell), said);
 }
 
 // the whole tank from the side, or the pond from above
@@ -529,81 +491,53 @@ function sharkArt(tell) {
     ...(localStorage.getItem('grotto-art-hammerhead') ? [btn('Built-in shark', () => use(null))] : [])];
 }
 
-function pond() {
-  const species = make('select', {className: 'sx-input', ariaLabel: 'Species'}, ...Object.entries(data.dex).filter(([k]) => host.pond.draws(k)).map(([k, v]) => new Option(v.label, k)));
-  const form = make('form', {className: 'pm-adopt'}, species, make('button', {type: 'submit', className: 'sx-btn', textContent: 'Welcome one'}));
-  form.onsubmit = e => { e.preventDefault(); send('adopt', {species: species.value}); };
-  const water = tank(), learned = make('p', {className: 'pm-learned'});
-  learned.setAttribute('role', 'status');
-  watch(water, learned);
-  return [care(water), water, learned,
-    make('p', {className: 'sx-note pm-help', textContent: 'Watch one for a while to record a note on it. Pick a tool above; right-click a creature for its menu.' + (host.pond.still() ? ' Turn Moving on to see them swim.' : '')}),
-    ...(data.creatures.some(c => !host.pond.draws(c.species)) ? [make('p', {className: 'sx-note', textContent: 'Some of your creatures are not drawn well enough to swim yet; they are in their records below.'})] : []),
-    make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
-    data.creatures.length < data.most ? form : make('p', {className: 'sx-note', textContent: `The Grotto holds ${data.most}.`}),
-    make('div', {className: 'pm-grid'}, ...data.creatures.map(record))];
+const inWater = c => host.pond.draws(c.species) && !c.resting;
+// close the drawer and bracket that one in the water for a few seconds
+const showMe = id => btn('Show me', () => {
+  reveal(false);
+  host.pond.focus(id);
+  setTimeout(() => host.pond.focus(null), 6000);
+});
+
+// one card, for yours and for a resident
+function card(c, r) {
+  const back = btn('‹ Back', () => openCard(''), 'sx-btn pm-back');
+  if (c) return [back, record(c)];
+  const kind = data.dex[r.species];
+  return [back, make('div', {className: 'pm-card'}, make('strong', {textContent: kind.label}), make('em', {textContent: kind.latin}),
+    make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}), facts(kind),
+    make('div', {className: 'pm-actions'}, showMe(r.id), btn('Field guide', () => guide(r.species)),
+      ...(swaps(r) ? [btn(artName(r), () => swapArt(r))] : [])))];
 }
 
-// every creature as a small picture: yours in their twelve places, then the residents. Only one is open at a time.
-function tiles(bar, rest) {
-  const form = rest.find(e => e.classList.contains('pm-adopt'));
-  if (form) form.hidden = data.creatures.length > 0;
-  const open = make('div', {className: 'pm-open'});
-  const tile = (key, picture, name, extra, onclick) => {
-    const b = make('button', {type: 'button', className: 'pm-tile', onclick}, picture, make('span', {textContent: name}), make('small', {textContent: extra}));
-    b.dataset.tile = key;
-    return b;
-  };
-  const press = key => {
-    picked = key;
-    for (const b of open.parentNode.querySelectorAll('[data-tile]')) b.ariaPressed = String(b.dataset.tile === key);
-    open.scrollIntoView({block: 'nearest'});
-  };
-  // close the drawer and bracket that one in the water for a few seconds
-  const showMe = id => btn('Show me', () => {
-    host.reveal?.(false);
-    host.pond.focus(id);
-    setTimeout(() => host.pond.focus(null), 6000);
-  });
-  const mine = c => {
-    press(c.id);
-    const card = record(c);
-    if (host.pond.draws(c.species) && !c.resting) card.querySelector('.pm-actions').prepend(showMe(c.id));
-    open.replaceChildren(card);
-  };
+// every creature as a small picture: yours in their twelve places, then the residents
+function tiles() {
+  const species = make('select', {className: 'sx-input', ariaLabel: 'Species'}, ...Object.entries(data.dex).filter(([k]) => host.pond.draws(k)).map(([k, v]) => new Option(v.label, k)));
+  const form = make('form', {className: 'pm-adopt', hidden: data.creatures.length > 0}, species, make('button', {type: 'submit', className: 'sx-btn', textContent: 'Welcome one'}));
+  form.onsubmit = e => { e.preventDefault(); send('adopt', {species: species.value}); };
+  const tile = (picture, name, extra, onclick) =>
+    make('button', {type: 'button', className: 'pm-tile', onclick}, picture, make('span', {textContent: name}), make('small', {textContent: extra}));
   const portrait = spec => {
     const canvas = make('canvas', {className: 'pm-portrait'});
     host.pond.portrait(canvas, spec);
     return canvas;
   };
-  const resident = r => {
-    press(r.id);
-    const kind = data.dex[r.species];
-    open.replaceChildren(make('div', {className: 'pm-card'}, make('strong', {textContent: kind.label}), make('em', {textContent: kind.latin}),
-      make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}), facts(kind),
-      make('div', {className: 'pm-actions'}, showMe(r.id))));
-  };
-  const yours = data.creatures.map(c => tile(c.id, likeness(c), called(c), c.resting ? 'resting' : c.stage, () => mine(c)));
-  const empty = Array.from({length: data.most - yours.length}, () => tile('', make('span', {className: 'pm-plus', textContent: '+'}), 'Welcome', 'one', () => {
+  const yours = data.creatures.map(c => tile(likeness(c), called(c), c.resting ? 'resting' : c.stage, () => openCard(c.id)));
+  const empty = Array.from({length: data.most - yours.length}, () => tile(make('span', {className: 'pm-plus', textContent: '+'}), 'Welcome', 'one', () => {
     form.hidden = false;
     form.scrollIntoView({block: 'nearest'});
-    form.querySelector('select').focus();
+    species.focus();
   }));
-  const others = host.pond.residents().map(r => tile(r.id, portrait({...r, genome: {size: 1}}), data.dex[r.species].label, 'resident', () => resident(r)));
-  const undo = freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore'); })) : '';
-  const sheet = make('div', {},
-    undo,
+  const others = (host.pond.residents?.() ?? []).map(r => tile(portrait({...r, genome: {size: 1}}), data.dex[r.species].label, 'resident', () => openCard(r.id)));
+  return [freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore', {}); })) : '',
     make('h4', {textContent: `Yours · ${yours.length} of ${data.most}`}),
     make('div', {className: 'pm-tiles'}, ...yours, ...empty),
-    ...(form ? [form] : []),
-    open,
+    form,
+    make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
     make('h4', {textContent: 'Residents'}),
     make('div', {className: 'pm-tiles'}, ...others),
     make('p', {className: 'sx-note', textContent: 'Small schooling fish, sucker fish and plankton live here too: click them in the water.'}),
-    bar);
-  const again = data.creatures.find(c => c.id === picked);
-  if (again) queueMicrotask(() => mine(again));
-  return [sheet];
+    settings()];
 }
 
 function everyone() {
@@ -614,41 +548,80 @@ function everyone() {
   return [table, make('p', {className: 'sx-note', textContent: 'Each look at this list is logged.'})];
 }
 
+// the drawer's contents; the water behind it is never redrawn
 function draw() {
-  const tab = (text, id) => Object.assign(btn(text, () => { view = id; draw(); }), {ariaPressed: String(view === id)});
-  const tabs = [tab('Tank', 'tank'), tab('Dex', 'dex'), ...(host.everyone ? [tab('Everyone', 'all')] : [])];
-  const row = make('div', {className: 'pm-actions pm-tabs'}, ...tabs);
+  const tab = (text, id) => Object.assign(btn(text, () => { view = id; picked = ''; story = null; draw(); }), {ariaPressed: String(view === id)});
+  const row = make('div', {className: 'pm-actions pm-tabs'}, tab('Tank', 'tank'), tab('Dex', 'dex'), ...(host.everyone ? [tab('Everyone', 'all')] : []));
   version(row);
-  if (!host.glass) return void body.replaceChildren(row, ...{tank: pond, dex, all: everyone}[view]());
-  // the water is the page; everything else waits in a drawer the host opens over it
-  const [bar, water, learned, ...rest] = pond();
-  const scrolled = body.querySelector('.pm-shelf')?.scrollTop ?? 0;
-  const shelf = make('div', {className: 'pm-shelf' + (view === 'tank' ? '' : ' wide')}, row,
-    ...(view === 'tank' ? tiles(bar, rest) : {dex, all: everyone}[view]()), host.extras ?? '');
-  body.replaceChildren(water, learned, shelf);
+  const c = data.creatures.find(x => x.id === picked), r = !c && picked && host.pond.resident?.(picked);
+  const tank = view === 'tank', open = tank && (c || r);
+  const scrolled = shelf.scrollTop;
+  shelf.className = 'pm-shelf' + (tank ? '' : ' wide');
+  shelf.replaceChildren(row, ...(open ? card(c, r) : {tank: tiles, dex, all: everyone}[view]()), tank && !open ? host.extras ?? '' : '');
   shelf.scrollTop = scrolled;
+  label();
 }
+const label = () => { toggle.textContent = `≡ Grotto ${host.pond.version?.() ?? ''}`.trim(); };
+
+// the button dims while nothing is happening, and never goes away
+let idle = 0;
+const stir = () => { clearTimeout(idle); toggle?.classList.remove('idle'); idle = setTimeout(() => toggle?.classList.add('idle'), 4000); };
+for (const event of ['pointermove', 'pointerdown', 'keydown']) addEventListener(event, stir);
+addEventListener('keydown', e => { if (e.key === 'Escape' && body?.classList.contains('shelf')) { reveal(false); toggle.focus(); } });
 
 function mount(element, options) {
   body = element;
   host = options;
-  body.textContent = 'Loading…';
+  data = null;
+  view = 'tank';
+  picked = freed = '';
+  body.classList.add('pm-glass');
+  body.classList.remove('shelf');
+  water = make('div', {className: 'pm-tank'});
+  const learned = make('p', {className: 'pm-learned', role: 'status'});
+  shelf = make('div', {className: 'pm-shelf'});
+  toggle = btn('≡ Grotto', () => reveal(!body.classList.contains('shelf')), 'sx-btn pm-menu');
+  toggle.ariaExpanded = 'false';
+  body.replaceChildren(water, learned, shelf, toggle);
+  listen();
+  label();
+  stir();
   host.call().then(d => {
     data = d;
-    draw();
+    watch(learned);
+    if (body.classList.contains('shelf')) draw();
     // choices made before they were kept with the creature go up once
     for (const c of d.creatures) if (!c.art && host.pond.look(c.id) !== 'line') keepArt(c, host.pond.look(c.id));
-  }, e => { body.textContent = 'Could not open your grotto: ' + e.message; });
+  }, e => { learned.textContent = 'Could not open your grotto: ' + e.message; });
 }
 
 document.head.append(make('style', {textContent: `
-.pm-tank{height:max(320px,calc(100vh - 230px));border:1px solid var(--line);border-radius:14px;cursor:pointer;touch-action:pan-y;
-  background:transparent !important}
+.pm-glass{position:relative;height:100%;min-height:0;overflow:hidden}
+.pm-glass .pm-tank{height:100%;cursor:pointer;touch-action:manipulation;background:transparent !important}
+.pm-menu{position:absolute;z-index:5;top:max(10px,env(safe-area-inset-top));left:10px;min-height:44px;transition:opacity .6s}
+.pm-menu.idle{opacity:.45}
+.pm-menu:focus-visible{opacity:1}
+.pm-shelf{position:absolute;z-index:4;top:62px;left:0;bottom:0;box-sizing:border-box;width:min(400px,100%);overflow-y:auto;padding:6px 14px 24px;
+  border-right:1px solid var(--line);background:color-mix(in srgb,var(--card) 60%,transparent);backdrop-filter:blur(10px);visibility:hidden}
+.pm-shelf.wide{width:min(900px,100%)}
+.shelf .pm-shelf{visibility:visible}
+.pm-shelf h4{margin:16px 0 6px;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em}
+.pm-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pm-tile{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:6px;font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--card) 60%,transparent)}
+.pm-tile .pm-portrait,.pm-view .pm-tile pre,.pm-plus{width:100%;height:56px;min-height:0;overflow:hidden;font-size:8px}
+.pm-plus{display:grid;place-items:center;font-size:24px;opacity:.6}
+.pm-tile span:not(.pm-plus){max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem}
+.pm-tile small{opacity:.7}
+.pm-back{margin-bottom:8px}
+.pm-habits{font-size:.85rem}
+.pm-habits h5,.pm-entry-field h5{margin:10px 0 4px;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--moss-solid)}
+.pm-entry-field code{display:block;overflow-wrap:anywhere;font-size:.72rem;margin:4px 0}
+.pm-entry-field .pm-data{font-size:.76rem}
+.pm-entry-field small{opacity:.65}
+.pm-swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px 0 0;vertical-align:-1px}
 .pm-view pre{margin:0;font:12px/1.15 ui-monospace,Menlo,Consolas,monospace}
-.pm-care{position:sticky;top:-20px;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 10px;margin-bottom:10px;
-  border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--card) 25%,transparent)}
+.pm-care{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:14px 0}
 .pm-tabs>.pm-version{margin-left:4px;align-self:center;font-weight:600;font-size:.95rem;padding:3px 12px}
-.pm-care [aria-pressed=true]{border-color:var(--moss-solid);font-weight:600}
 .pm-notes{margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--card) 25%,transparent)}
 .pm-notes dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0}
 .pm-notes dt{font-weight:600}
@@ -657,7 +630,7 @@ document.head.append(make('style', {textContent: `
 .pm-cycle{margin-top:8px}
 .pm-cycle>summary,.pm-notes>summary{cursor:pointer}
 .pm-note{font-size:.85rem}
-.pm-learned{margin:8px 0 0;font-weight:600;text-shadow:0 0 6px var(--bg)}
+.pm-learned{position:absolute;left:12px;bottom:12px;margin:0;font-weight:600;text-shadow:0 0 6px var(--bg)}
 .pm-learned:empty{display:none}
 .pm-guide{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:14px;align-items:start}
 .pm-view.open .pm-index .pm-group{margin:10px 0 2px;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;border:0}
@@ -684,14 +657,8 @@ document.head.append(make('style', {textContent: `
 .pm-entry p{margin:4px 0}
 @media(max-width:760px){.pm-guide{grid-template-columns:minmax(0,1fr)}}
 .pm-tank{position:relative}
-.pm-peek header{display:flex;gap:8px;align-items:center}
-.pm-peek .pm-data{font-size:.82rem}
-.pm-peek>progress{width:100%;flex:none}
-.pm-peek>.pm-portrait{flex:none}
 .pm-peek{position:absolute;z-index:3;width:340px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:12px;cursor:default;
   border:1px solid var(--moss-solid);border-radius:12px;background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(8px)}
-.pm-peek .pm-actions{flex-wrap:wrap}
-.pm-picked{border-color:var(--moss-solid);box-shadow:0 0 0 2px var(--moss-solid)}
 .pm-portrait{width:100%;height:120px;background:#08202f;border-radius:8px}
 .pm-adopt{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .pm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}

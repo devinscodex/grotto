@@ -11,6 +11,7 @@ the drawn values, not list positions, so a creature looks the same after GENES g
 import datetime as dt
 import hashlib
 import json
+import math
 import random
 import secrets
 import threading
@@ -179,7 +180,56 @@ def _grow(creature, done, today):
     return changed
 
 
-def _view(creatures, raised):
+def _ways(test):
+    return f"{100 * sum(test(b) for b in range(256)) / 256:.1f}%"
+
+
+def _hash_stats(c, mark):
+    """What the creature's SHA-256 decided, as [label, words] rows."""
+    b, species = bytes.fromhex(mark), c["species"]
+    rare = species in RARE and b[29] * RARE_IN < 256
+    rows = [["Name", f"bytes 0–9 ({mark[:20]}) spell {c['name']}"],
+            ["Temperament", f"byte 31 = {b[31]:02x} → {b[31]} mod {len(TEMPERAMENTS)} → {temperament(mark)} (25% each)"]]
+    if species in RARE:
+        rows.append(["Rare roll", f"byte 29 = {b[29]:02x} → {b[29]}; rare below {-(-256 // RARE_IN)} ({_ways(lambda x: x * RARE_IN < 256)}) → {'rare' if rare else 'common'}"])
+    if rare:
+        rows.append(["Colouring", f"byte 28 = {b[28]:02x} → {variety(species, mark)}"])
+    elif species in VARIETIES:
+        n = len(VARIETIES[species])
+        rows.append(["Colouring", f"byte 30 = {b[30]:02x} → {b[30]} mod {n} → {variety(species, mark)} ({_ways(lambda x: x % n == b[30] % n)} of common ones)"])
+    rows.append(["Gene sets", f"{math.prod(len(v) for v in GENES.values()):,} possible"])
+    return rows
+
+
+def _gene_rows(c):
+    """The rolled genes in words: [gene, value, odds]; colours come as the two inks, for swatches."""
+    g, odds = c["genome"], lambda k: f"1 in {len(GENES[k])}"
+    size = dict(zip(GENES["size"], ("small", "medium", "large", "very large"))).get(g.get("size"), "medium")
+    return [
+        ["Colours", g.get("colours", []), odds("colours") + (", not shown: its colouring covers them" if c["species"] in VARIETIES else "")],
+        ["Size", size, odds("size")],
+        ["Build", "length {} of 3, girth {} of 2".format(*g.get("shape", [1, 1])), odds("shape")],
+        ["Marks", g.get("marks", "plain"), odds("marks") + (", not shown: sharks mark by id" if c["species"] == "hammerhead" else "")],
+        ["Tail", g.get("tail") or "plain", odds("tail")],
+        ["Crest", g.get("crest") or "none", odds("crest")],
+        ["Speckle", g.get("glyph", "."), odds("glyph")],
+        ["Eyes", g.get("eyes", "o"), odds("eyes")],
+    ]
+
+
+def _entry(c, today):
+    """The field entry of a creature with a genome: whole hash, genes in words, days here."""
+    mark = fingerprint(c["genome"], c["owner"], c["created"])
+    try:
+        known = max(0, (dt.date.fromisoformat(today) - dt.date.fromisoformat(c["born"])).days)
+    except ValueError:
+        known = 0
+    return {"hash": mark, "stats": _hash_stats(c, mark), "genes": _gene_rows(c), "known": known,
+            "sealed": "The genes are rolled at random when it arrives. SHA-256 of genes, owner and birth time then settles the name, colouring and temperament."}
+
+
+def _view(creatures, raised, today=None):
+    today = today or dt.date.today().isoformat()
     out = []
     for c in creatures:
         if c["species"] not in DEX:
@@ -191,7 +241,8 @@ def _view(creatures, raised):
                     "points": len(c["credited"]), "fingerprint": c["genome"] and fingerprint(c["genome"], c["owner"], c["created"])[:12],
                     "temperament": c["genome"] and temperament(fingerprint(c["genome"], c["owner"], c["created"])),
                     "variety": c["genome"] and variety(c["species"], fingerprint(c["genome"], c["owner"], c["created"])),
-                    "level": at, "next": following and {"stage": following["name"], "at": following["at"]}})
+                    "level": at, "next": following and {"stage": following["name"], "at": following["at"]},
+                    **(_entry(c, today) if c["genome"] else {})})
     dex = {key: {**kind, "raised": _level(key, raised.get(key, "")) + 1} for key, kind in DEX.items()}
     return {"creatures": out, "dex": dex, "most": MOST}
 
@@ -226,7 +277,9 @@ def handle(path, done=(), action="", body=None, today=None, others=(), owner="")
                 if found is None:
                     raise Refused(404, "no such creature")
                 if action == "release":
+                    # kept beside the file until the next one is set free, so it can be undone
                     creatures.remove(found)
+                    _freed(path).write_text(emit([found], {}, [], []), encoding="utf-8")
                 elif action == "observe":
                     if body.get("note") not in NOTES:
                         raise Refused(400, "unknown note")
@@ -253,6 +306,12 @@ def handle(path, done=(), action="", body=None, today=None, others=(), owner="")
                     if not isinstance(alias, str) or "\n" in alias or "\r" in alias or len(alias.strip()) > ALIAS_MAX:
                         raise Refused(400, f"a nickname is up to {ALIAS_MAX} characters")
                     found["alias"] = alias.strip()
+            elif action == "restore":
+                back = [c for c in _read(_freed(path))[0] if all(c["id"] != mine["id"] for mine in creatures)]
+                if back and len(creatures) >= MOST:
+                    raise Refused(400, f"the Grotto holds {MOST}")
+                creatures += back
+                _freed(path).unlink(missing_ok=True)
             elif action:
                 raise Refused(404, "not found")
             for c in creatures:
@@ -265,9 +324,13 @@ def handle(path, done=(), action="", body=None, today=None, others=(), owner="")
                 temp = path.with_name("." + path.name + ".tmp")
                 temp.write_text(emit(creatures, raised, issued, other), encoding="utf-8")
                 temp.replace(path)
-            return 200, _view(creatures, raised)
+            return 200, _view(creatures, raised, today)
     except Refused as e:
         return e.code, {"error": e.why}
+
+
+def _freed(path):
+    return path.with_name(path.name + ".freed")
 
 
 def _read(path):

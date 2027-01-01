@@ -36,6 +36,11 @@ const text = (v, most) => (typeof v === 'string' && v.length <= most && !/[\r\n]
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const days = list => [...new Set((Array.isArray(list) ? list : []).filter(d => typeof d === 'string' && DAY.test(d)))].slice(-500);
 const stageAt = (species, stage) => DEX[species].stages.findIndex(s => s.name === stage);
+// a long log drops its oldest watch notes first, so the history of growing stays
+const trim = log => {
+  let over = log.length - LOG_MOST;
+  return log.filter(e => !(over > 0 && e.includes(' Watched: ') && over--)).slice(-LOG_MOST);
+};
 // rebuilt field by field, so nothing from a file reaches the page unless it is something this page could have made
 function clean(file) {
   if (file?.grotto !== 1 || !Array.isArray(file.creatures)) throw new Error('That is not a Grotto file.');
@@ -46,7 +51,7 @@ function clean(file) {
       made: text(c.made, 40), genome, stage: stageAt(c.species, c.stage) >= 0 ? c.stage : DEX[c.species].stages[0].name,
       traits: text(c.traits, 100), alias: text(c.alias, ALIAS_MAX), resting: c.resting === 'yes' ? 'yes' : '', art: ARTS.includes(c.art) ? c.art : '',
       seen: NOTES.filter(n => Array.isArray(c.seen) && c.seen.includes(n)), credited: days(c.credited),
-      log: (Array.isArray(c.log) ? c.log : []).map(e => text(e, 200)).filter(Boolean).slice(-LOG_MOST)};
+      log: trim((Array.isArray(c.log) ? c.log : []).map(e => text(e, 200)).filter(Boolean))};
   });
   const raised = {};
   for (const [species, stage] of Object.entries(file.raised ?? {})) if (Object.hasOwn(DEX, species) && stageAt(species, stage) >= 0) raised[species] = stage;
@@ -112,6 +117,7 @@ async function view(tank) {
     const mark = await sha(JSON.stringify([c.genome, c.made, c.id]));
     const known = Math.max(0, Math.round((Date.parse(today()) - Date.parse(c.born)) / 864e5));
     creatures.push({...c, stats: hashStats(c, mark), genes: geneRows(c), known, created: '', owner: '', points: c.credited.length, fingerprint: mark.slice(0, 12), hash: mark, temperament: TEMPERS[parseInt(mark.slice(-2), 16) % 4],
+      sealed: 'The genes are rolled at random when it arrives. SHA-256 of genes, birth time and id then settles the name, colouring and temperament.',
       variety: variety(c.species, mark), level: at, next: next ? {stage: next.name, at: next.at} : null});
   }
   const dex = Object.fromEntries(Object.entries(DEX).map(([k, kind]) => [k, {...kind, raised: stageAt(k, tank.raised[k]) + 1}]));
@@ -181,21 +187,12 @@ function menu(e, items) {
 }
 
 const panel = document.getElementById('grotto'), say = document.getElementById('say');
-const toggle = document.getElementById('menu');
-const shelve = on => { document.body.classList.toggle('shelf', on); toggle.setAttribute('aria-expanded', String(on)); };
-toggle.onclick = () => shelve(!document.body.classList.contains('shelf'));
-toggle.textContent = `≡ Grotto ${scene.version?.() ?? ''}`;
-addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('shelf')) { shelve(false); toggle.focus(); } });
-// the button dims while nothing is happening, and never goes away
-let idle = 0;
-const stir = () => { clearTimeout(idle); toggle.classList.remove('idle'); idle = setTimeout(() => toggle.classList.add('idle'), 4000); };
-for (const event of ['pointermove', 'pointerdown', 'keydown']) addEventListener(event, stir);
-stir();
+// off the page until the drawer asks for it
 const extras = document.getElementById('extras');
+extras.remove();
 extras.hidden = false;
-const open = () => window.Pondmates.mount(panel, {call, menu, pond: scene, earn: 'Creatures grow by the days you visit.',
-  glass: true, extras, reveal: (on = true) => shelve(on)});
-document.getElementById('export').onclick = () => {
+const open = () => window.Pondmates.mount(panel, {call, menu, pond: scene, earn: 'Creatures grow by the days you visit.', unit: 'visit', extras});
+extras.querySelector('#export').onclick = () => {
   const link = make('a', {href: URL.createObjectURL(new Blob([JSON.stringify(load(), null, 1)], {type: 'application/json'})), download: `grotto-${today()}.json`});
   link.click();
   URL.revokeObjectURL(link.href);
@@ -204,11 +201,11 @@ document.getElementById('export').onclick = () => {
 };
 const lastSaved = () => {
   const day = localStorage.getItem(KEY + '-saved');
-  document.getElementById('saved').textContent = day ? `Last saved ${day}.` : 'Not saved yet. Export keeps a copy.';
+  extras.querySelector('#saved').textContent = day ? `Last saved ${day}.` : 'Not saved yet. Export keeps a copy.';
 };
 lastSaved();
-const pick = document.getElementById('file');
-document.getElementById('import').onclick = () => pick.click();
+const pick = extras.querySelector('#file');
+extras.querySelector('#import').onclick = () => pick.click();
 pick.onchange = async () => {
   const file = pick.files[0];
   pick.value = '';
@@ -228,7 +225,7 @@ pick.onchange = async () => {
 };
 
 // follows the system's reduced-motion setting until told otherwise
-const motion = document.getElementById('motion');
+const motion = extras.querySelector('#motion');
 const label = () => { motion.textContent = scene.still() ? 'Start swimming' : 'Pause'; };
 motion.onclick = () => {
   localStorage.setItem('grotto-pond', JSON.stringify({...JSON.parse(localStorage.getItem('grotto-pond') || '{}'), swim: scene.still()}));
