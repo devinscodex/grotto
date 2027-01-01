@@ -396,12 +396,15 @@ const WILD = {
   plankton: ['Plankton', 'Plankton drift with tides and currents; they cannot swim well enough to move against them.', 'https://oceanservice.noaa.gov/facts/plankton.html'],
 };
 // the small life has no record: a short card in the water beside it
-function about(wild, x, y) {
-  const [name, fact, href] = WILD[wild], box = water.getBoundingClientRect();
+const WATERS = {reef: 'the reef', river: 'the river', pond: 'the pond', deep: 'the deep sea', cave: 'fresh water and caves'};
+function about(wild, x, y, home) {
+  // a visitor has a name and where it is from; facts wait until each has a source
+  const named = wild[0].toUpperCase() + wild.slice(1).replaceAll('-', ' ');
+  const [name, fact, href] = WILD[wild] ?? [named, `A visitor from ${WATERS[home]}, passing through. No field notes yet.`], box = water.getBoundingClientRect();
   const card = make('div', {className: 'pm-peek', role: 'dialog', ariaLabel: `About ${name}`},
     make('strong', {textContent: name}),
     make('p', {textContent: fact}),
-    make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'}),
+    ...(href ? [make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'})] : []),
     make('div', {className: 'pm-actions'}, btn('Close', () => card.remove())));
   card.onpointerdown = e => e.stopPropagation();
   water.append(card);
@@ -450,7 +453,7 @@ function listen() {
     if (e.button !== 0 || !free(e)) return;
     const id = host.pond.at(e.clientX, e.clientY), mine = creature(e), r = !mine && id && host.pond.resident?.(id);
     water.querySelector('.pm-peek')?.remove();
-    if (r?.wild) about(r.wild, e.clientX, e.clientY);
+    if (r?.wild) about(r.wild, e.clientX, e.clientY, r.home);
     else if (mine || r) openCard(id);
     else host.pond.ripple(e.clientX, e.clientY);
   };

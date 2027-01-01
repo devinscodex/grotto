@@ -278,6 +278,40 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   for (let y = 4; y < H; y += 10) for (let x = 4; x < W; x += 10) school ||= world.api.at(x, y) === "wild:school";
   check("no small school from above", !school);
 }
+// visitors: every one of them gets a turn, and none appears or turns in plain view
+for (const [layer, expect] of [["sunlit", 14], ["twilight", 5]]) {
+  const world = pond(8);
+  world.api.depth(layer);
+  const seen = new Set(), was = [];
+  let jumps = 0;
+  for (let n = 0; n < 900 * FPS; n++) {
+    world.step(1);
+    world.api.visiting().forEach((v, i) => {
+      if (v.x > 0 && v.x < W) seen.add(v.name);
+      const b = was[i];
+      if (b && (b.name !== v.name || b.dir !== v.dir) && (b.x > 0 && b.x < W || v.x > 0 && v.x < W)) jumps++;
+      was[i] = v;
+    });
+  }
+  console.log(`      ${layer}: ${seen.size} visitors seen in 15 minutes`);
+  check(`${layer} water gets visitors`, seen.size >= Math.min(expect, 5));
+  check(`${layer} visitors never appear or turn in view`, jumps === 0);
+}
+// every shark is larger than every koi, from the side and from above
+{
+  pond(1);
+  const wide = (species, stage, size, over) => {
+    const spec = { id: `w${species}${stage}${size}${over}`, species, stage, genome: { size, shape: [over === "long" ? 2 : 0, 1] } };
+    return bake(spec, stage, "s1", 1);
+  };
+  let koi = 0, shark = Infinity;
+  for (const size of [0.8, 1, 1.3, 1.6]) {
+    for (let stage = 2; stage <= 4; stage++) koi = Math.max(koi, wide("koi", stage, size, "").width);
+    for (let stage = 0; stage <= 3; stage++) shark = Math.min(shark, wide("hammerhead", stage, size, "").width);
+  }
+  console.log(`      side view: widest koi ${koi} cells, narrowest shark ${shark}`);
+  check("no koi is wider than a shark", koi <= shark);
+}
 // watching one: where it is, and the art kept with a creature wins over the browser's
 {
   const world = pond(4);

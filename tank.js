@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.9'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.12'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -172,6 +172,9 @@ function sizeStep(spec, stage) {
 
 // which drawing that is: koi and sharks have their own, a small one being the young adult's in grown colours
 function drawingFor(species, stage, step) {
+  // any shark is larger than any koi: grown koi use the drawing one stage down, pups the juvenile's
+  if (species === 'koi' && stage >= 3) return ['koi.3', step];
+  if (species === 'hammerhead' && stage <= 1) return ['hammerhead.1', 1];
   if (step < 0 && (species === 'koi' || species === 'hammerhead')) return [`${species}.${stage - 1}`, 0];
   if (step > 0 && sheet[`${species}+.${stage}`]) return [`${species}+.${stage}`, step - 1];
   return [`${species}.${stage}`, step]; // the rest, and any step left over, by repeating or dropping columns
@@ -216,9 +219,9 @@ function wag(rows, lift) {
 const SPINE = 14, CW = 7.8;
 // length in px by life stage; half-width along the body as a share of length, snout 0 .. tail 1
 const OVER = {
-  koi: {len: [0, 0, 105, 188, 270], sway: 0.09, head: 0, fin: 0.14,
+  koi: {len: [0, 0, 50, 76, 105], sway: 0.09, head: 0, fin: 0.14,
     half: [[0, 0.04], [0.07, 0.12], [0.22, 0.17], [0.45, 0.17], [0.66, 0.1], [0.82, 0.035], [0.88, 0.04], [1, 0.13]]},
-  hammerhead: {len: [120, 190, 275, 385], sway: 0.07, head: 0.035, fin: 0.18,
+  hammerhead: {len: [220, 260, 310, 370], sway: 0.07, head: 0.035, fin: 0.18,
     half: [[0, 0.14], [0.03, 0.21], [0.08, 0.19], [0.11, 0.05], [0.3, 0.095], [0.5, 0.08], [0.75, 0.035], [0.92, 0.014], [1, 0.014]]},
 };
 const overAt = (species, stage) => !!OVER[species]?.len[stage];
@@ -480,31 +483,14 @@ function screen(cols, rows) {
   };
 }
 
-const ARCH = String.raw`
-                  __.---~~~~---.__
-            _.-~~'#################'~~-._
-        _.-'##########################%%%'-._
-      .'#####%%###########################%%#'.
-     /####%%####.--~~~~~~~~~~~~~--.###########%\
-    /#########.'                   '.###%%######\
-   |####%%###/                       \###########|
-   |########|                         |#####%%###|
-  /##%%#####|                         |##########%\
- /#########%|                         |%###########\
-/___%%______|                         |______%%_____\
-`.split('\n').slice(1, -1);
-const ROCKS = [String.raw`    __
- .-'::'-._
-/::;;;;:::\ _
-|:;;##;;::|':\
-`, String.raw`   _.._
- .':::;'.
-/:;;##;::\
-`, String.raw`  _.---._
-.':::;;:::'.
-`].map(r => r.split('\n').slice(0, -1));
-
-// what never moves: rock, sand and the arch, laid out once for this size
+// the set pieces, left to right: a pond corner, a gravel river bed, a reef, then the grotto with its arch.
+// [piece, how far across, colour, colour of its top rows]
+const SET = [
+  ['reeds', 0.03, '#7f9a58', '#a8702e'], ['kelp', 0.11, '#3f8a4a'], ['driftwood', 0.16, '#8f8a6a'],
+  ['gravel-band', 0.27, '#8f9486'], ['boulder-stack', 0.35, '#6fa6a2'],
+  ['coral-fan', 0.47, '#d9703c'], ['coral-branch', 0.54, '#d87aa8'], ['coral-tube', 0.61, '#cda83c'],
+  ['arch', 0.72, '#7d8a86', '#6f9a4a'], ['amphora', 0.84, '#b0683c'], ['rock-column', 0.9, '#6a7a92', '#8a9a5a'],
+];
 function scenery(cols, rows, plain) {
   const rnd = seeded('grotto' + new Date().toDateString());
   const far = [], near = [], plants = [];
@@ -516,20 +502,24 @@ function scenery(cols, rows, plain) {
     far.push([x, floor - hill + 1, x % 3 ? '.' : '^', '#3f8494']);
     if (rnd() < 0.05) far.push([x, floor - Math.floor(rnd() * hill), rnd() < 0.5 ? ':' : '.', '#2c6a7c']);
   }
-  if (plain) return {far: [], near, plants, cover: {x: 0.5, y: 0.9}};
-  const place = (art, x, ink, out) => art.forEach((line, y) => {
-    for (let i = 0; i < line.length; i++) if (line[i] !== ' ') out.push([x + i, floor - art.length + 1 + y, line[i], ink]);
+  if (plain) return {far: [], near, plants, pieces: [], cover: {x: 0.5, y: 0.9}};
+  // each stands on the floor, nudged by the day; a narrow screen keeps the arch alone
+  const pieces = (cols < 80 ? SET.filter(([name]) => name === 'arch') : SET).map(([name, across, ink, top]) => {
+    const art = LAND[name], wide = Math.max(...art[0].map(r => r.length));
+    const x = Math.max(0, Math.min(cols - wide, Math.round(cols * across) + Math.floor(rnd() * 5) - 2));
+    return {name, art, wide, x, y: floor - art[0].length + 1, ink, top, phase: rnd() * 6};
   });
-  const archAt = Math.max(0, Math.floor(cols * 0.68));
-  // the arch stands on the floor and hides the ridge behind it
-  for (let i = far.length - 1; i >= 0; i--) if (far[i][0] > archAt - 3 && far[i][0] < archAt + 55) far.splice(i, 1);
-  place(ARCH, archAt, '#5f97a2', far);
-  for (let x = 4 + Math.floor(rnd() * 10); x < cols - 14; x += 44 + Math.floor(rnd() * 34)) place(ROCKS[Math.floor(rnd() * 3)], x, '#7d8a86', near);
-  for (let x = 2; x < cols; x += 6 + Math.floor(rnd() * 14))
-    if (x < archAt - 1 || x > archAt + 52)
-    plants.push({x, tall: 2 + Math.floor(rnd() * Math.max(2, rows * 0.11)), pair: ['()', '{}', '/\\', 'Y|'][Math.floor(rnd() * 4)],
-      ink: ['#5fae6e', '#9db35a', '#3f9a8a'][Math.floor(rnd() * 3)], phase: rnd() * 6.3});
-  return {far, near, plants, cover: {x: (archAt + 26) / cols, y: (floor - 3) / rows}};
+  if (cols >= 80) {
+    // lily pads ride the surface over the pond corner
+    const art = LAND.lilypads;
+    pieces.push({name: 'lilypads', art, wide: 9, x: Math.round(cols * 0.2), y: 1, ink: '#5fa862', phase: 0});
+  }
+  for (let x = 2; x < cols; x += 14 + Math.floor(rnd() * 20))
+    if (!pieces.some(p => x > p.x - 3 && x < p.x + p.wide + 2))
+      plants.push({x, tall: 2 + Math.floor(rnd() * Math.max(2, rows * 0.09)), pair: ['()', '{}', '/\\', 'Y|'][Math.floor(rnd() * 4)],
+        ink: ['#5fae6e', '#9db35a', '#3f9a8a'][Math.floor(rnd() * 3)], phase: rnd() * 6.3});
+  const arch = pieces.find(p => p.name === 'arch');
+  return {far, near, plants, pieces, cover: {x: (arch.x + arch.wide / 2) / cols, y: (floor - 3) / rows}};
 }
 
 function newSwimmer(spec, W, H, i, n) {
@@ -542,6 +532,46 @@ function newSwimmer(spec, W, H, i, n) {
 }
 
 const REEF = ['><>', '<><'];
+
+// ── visitors: small animals that swim or creep through, a few at a time, by the water they are in ──
+// Nobody's own. Each leaves one side before the next one enters, so none appears or turns in plain view.
+const MARGIN = 100, CREEPS = ['octopus', 'nudibranch', 'crayfish', 'pond-snail', 'cave-shrimp'];
+const HOMES = {sunlit: ['reef', 'river', 'pond'], deep: ['deep', 'cave']};
+function visits(depth, width) {
+  const homes = HOMES[depth ? 'deep' : 'sunlit'];
+  const here = floor => homes.flatMap(home => Object.keys(VISITORS).filter(n => VISITORS[n].home === home && CREEPS.includes(n) === floor));
+  const slot = (names, i, x, dir) => ({names, i, x, dir, band: 0.22 + 0.24 * i, floor: names.every(n => CREEPS.includes(n))});
+  const swim = here(false), creep = here(true);
+  return [slot(swim, 0, width * 0.25, 1), slot(swim, Math.floor(swim.length / 2), width * 0.7, -1), slot(creep, 0, width * 0.45, 1)].slice(width < 600 ? 1 : 0);
+}
+function travel(t, v, dt) {
+  const kind = VISITORS[v.names[v.i % v.names.length]];
+  // the angler drifts, then lunges; crawlers stop and start
+  const pace = v.names[v.i % v.names.length] === 'anglerfish' ? (part(t.time / 7) > 0.86 ? 4 : 0.5)
+    : v.floor ? (Math.sin(t.time * 0.4 + v.band * 9) > -0.3 ? 1 : 0) : 1;
+  v.x += kind.speed * pace * v.dir * dt;
+  if (v.x > t.width + MARGIN || v.x < -MARGIN) {
+    v.i++;
+    v.dir = -v.dir;
+    v.x = v.dir > 0 ? -MARGIN : t.width + MARGIN;
+  }
+}
+// its drawing now, and where that sits on the grid
+function visitor(t, v) {
+  const name = v.names[v.i % v.names.length], kind = VISITORS[name];
+  // 0.6 of the drawn rate: calmer
+  const rows = kind.frames[Math.floor(t.time * kind.fps * 0.6) % kind.frames.length];
+  const wide = Math.max(...rows.map(r => r.length));
+  const top = v.floor ? t.rows - 1 - rows.length : Math.round((t.height * v.band + Math.sin(t.time * 0.6 + v.band * 11) * 9) / ROW);
+  return {name, kind, rows, wide, left: Math.round(v.x / t.cw - wide / 2), top};
+}
+function drawVisitor(t, v) {
+  const {kind, rows, wide, left, top} = visitor(t, v), flip = v.dir !== kind.faces;
+  rows.forEach((row, y) => {
+    const line = flip ? [...row.padEnd(wide)].reverse().map(ch => MIRROR[ch] ?? ch) : [...row.padEnd(wide)];
+    line.forEach((ch, x) => ch !== ' ' && t.grid.put(left + x, top + y, ch, t.tint(ch === 'o' ? '#f4f4ea' : kind.ink, 0.08)));
+  });
+}
 
 function makeTank(width, height, cw, light) {
   const cols = Math.ceil(width / cw), rows = Math.ceil(height / ROW);
@@ -573,7 +603,7 @@ function makeTank(width, height, cw, light) {
   const eggs = resting.map((spec, i) => ({spec, stage: stageOf(spec), x: width * (0.08 + (0.84 * (i + 0.2 + 0.6 * seeded(spec.id)())) / resting.length)}));
   const rnd = seeded('life');
   return {
-    width, height, cw, light, cols, rows, land, pond, depth, fish, eggs, time: 0, splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
+    width, height, cw, light, cols, rows, land, pond, depth, fish, eggs, visits: pond ? [] : visits(depth, width), time: 0, splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
     // small life that is nobody's: a school, drifting plankton, bubbles
     school: Array.from({length: width < 700 ? 4 : 7}, (_, i) => ({x: width * 0.3 + rnd() * 90, y: height * 0.3 + rnd() * 50, vx: 20, vy: 0, speed: 20 + rnd() * 14, ink: ['#b9d2e0', '#f2c14e', '#ef7f8f'][i % 3]})),
     plankton: Array.from({length: Math.min(60, Math.round((width * height) / 18000))}, () => ({x: rnd() * width, y: rnd() * height, phase: rnd() * 6.3, ch: ".'*+:"[Math.floor(rnd() * 5)]})),
@@ -713,6 +743,7 @@ function swim(t, f, dt) {
 function step(t, dt) {
   t.time += dt;
   for (const f of t.fish) swim(t, f, dt);
+  for (const v of t.visits) travel(t, v, dt);
   for (const r of t.ripples) r.age += dt;
   while (t.ripples.length && t.ripples[0].age >= RIPPLE_S) t.ripples.shift();
   const {width: W, height: H, time} = t;
@@ -817,6 +848,16 @@ function compose(t) {
     for (const b of t.bubbles)
       grid.put(Math.round((b.vent + Math.sin(time * 2 + b.phase) * 6) / t.cw), Math.round(b.y / ROW), '.oO'[Math.floor(b.phase) % 3], tint('#c8f4ff', 0.35));
     for (const [x, y, ch, ink] of land.near) grid.put(x, y, ch, tint(ink, 0.2));
+    // dimmer in twilight; at midnight near-silhouettes with a few slow glints
+    const dim = t.depth === 'midnight' ? 0.62 : t.depth ? 0.35 : 0.12;
+    for (const p of land.pieces) {
+      const rows_ = p.art[Math.floor(time * 1.2 + p.phase) % p.art.length];
+      rows_.forEach((row, y) => [...row].forEach((ch, x) => {
+        if (ch === ' ') return;
+        const glint = t.depth === 'midnight' && (x * 7 + y * 13 + Math.floor(time * 0.5)) % 29 === 0;
+        grid.put(p.x + x, p.y + y, ch, glint ? '#8ff6e8' : tint(p.top && y < rows_.length * 0.3 ? p.top : p.ink, dim));
+      }));
+    }
     for (const p of land.plants)
       for (let i = 0; i < p.tall; i++) {
         const lean = Math.round(Math.sin(time * 0.9 + p.phase + i * 0.4) * i * 0.18);
@@ -832,6 +873,7 @@ function compose(t) {
     for (const s of suckers(t)) grid.text(s.x, s.y, s.way ? '>=##(o' : 'o)##=<', tint('#c3d67a', 0.1));
   }
   if (!t.pond) for (const e of t.school) grid.text(Math.round(e.x / t.cw) - 1, Math.round(e.y / ROW), REEF[e.vx >= 0 ? 0 : 1], tint(e.ink, 0.15));
+  for (const v of t.visits) drawVisitor(t, v);
   // the far ones first
   const near = [...t.fish].sort((a, b) => b.z - a.z);
   // on the pond each fish casts a soft shadow on the bed
@@ -1019,6 +1061,10 @@ function at(clientX, clientY) {
   for (const f of [...tank.fish].sort((a, b) => !!a.spec.nobody - !!b.spec.nobody || a.z - b.z)) if (under(pose(tank, f), f.spec.id)) return f.spec.id;
   // the small life that is nobody's, caught with the same cell of grace
   const near = (col, row, long) => Math.abs(y - row) <= 1 && x >= col - 1 && x <= col + long;
+  for (const v of tank.visits) {
+    const s = visitor(tank, v);
+    if (x >= s.left - 1 && x <= s.left + s.wide && y >= s.top - 1 && y <= s.top + s.rows.length) return 'wild:' + s.name;
+  }
   if (!tank.pond && tank.school.some(e => near(Math.round(e.x / tank.cw) - 1, Math.round(e.y / ROW), 3))) return 'wild:school';
   if (!tank.pond && suckers(tank).some(s => near(s.x, s.y, 6))) return 'wild:sucker';
   if (tank.plankton.some(e => near(Math.round(e.x / tank.cw), Math.round(e.y / ROW), 1))) return 'wild:plankton';
@@ -1046,10 +1092,13 @@ function where(id) {
 
 // what a resident is, for a host that has no record of it
 function resident(id) {
-  if (id?.startsWith('wild:')) return {id, wild: id.slice(5)};
+  if (id?.startsWith('wild:')) return {id, wild: id.slice(5), home: VISITORS[id.slice(5)]?.home};
   const spec = tank?.fish.find(f => f.spec.nobody && f.spec.id === id)?.spec;
   return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true} : null;
 }
+
+// who is passing through right now, and which way each is headed
+const visiting = () => (tank?.visits ?? []).map(v => ({name: v.names[v.i % v.names.length], x: v.x, dir: v.dir, floor: v.floor}));
 
 // everyone who lives here and is nobody's, for a host that lists them
 const residents = () => (tank?.fish ?? []).filter(f => f.spec.nobody).map(f => ({...resident(f.spec.id), variety: f.spec.variety}));
@@ -1172,4 +1221,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, residents, set, focus, where, above, depth, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, residents, set, focus, where, above, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
