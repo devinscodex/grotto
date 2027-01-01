@@ -53,7 +53,11 @@ function clean(file) {
   return {grotto: 1, visits: days(file.visits), raised, creatures};
 }
 const load = () => {
-  try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return empty(); }
+  const raw = localStorage.getItem(KEY);
+  try { return clean(JSON.parse(raw)); } catch {
+    if (raw) localStorage.setItem(KEY + '-unreadable', raw); // kept: the next save would overwrite it
+    return empty();
+  }
 };
 const save = tank => localStorage.setItem(KEY, JSON.stringify(tank));
 
@@ -138,7 +142,20 @@ function menu(e, items) {
 }
 
 const panel = document.getElementById('grotto'), say = document.getElementById('say');
-const open = () => window.Pondmates.mount(panel, {call, menu, pond: scene, earn: 'Creatures grow by the days you visit.'});
+const toggle = document.getElementById('menu');
+const shelve = on => { document.body.classList.toggle('shelf', on); toggle.setAttribute('aria-expanded', String(on)); };
+toggle.onclick = () => shelve(!document.body.classList.contains('shelf'));
+toggle.textContent = `≡ Grotto ${scene.version?.() ?? ''}`;
+addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('shelf')) { shelve(false); toggle.focus(); } });
+// the button dims while nothing is happening, and never goes away
+let idle = 0;
+const stir = () => { clearTimeout(idle); toggle.classList.remove('idle'); idle = setTimeout(() => toggle.classList.add('idle'), 4000); };
+for (const event of ['pointermove', 'pointerdown', 'keydown']) addEventListener(event, stir);
+stir();
+const extras = document.getElementById('extras');
+extras.hidden = false;
+const open = () => window.Pondmates.mount(panel, {call, menu, pond: scene, earn: 'Creatures grow by the days you visit.',
+  glass: true, extras, reveal: () => shelve(true)});
 document.getElementById('export').onclick = () => {
   const link = make('a', {href: URL.createObjectURL(new Blob([JSON.stringify(load(), null, 1)], {type: 'application/json'})), download: `grotto-${today()}.json`});
   link.click();
@@ -178,7 +195,8 @@ window.aquarium.set(true);
 if (localStorage.getItem(KEY) === null) {
   // a hammerhead: a pup swims from its first day, where most kinds start as eggs on the floor
   const [first] = (await call('adopt', {species: 'hammerhead'})).creatures;
-  say.textContent = `${first.name} is yours: ${DEX[first.species].label}, ${first.stage.toLowerCase()}. It grows on the days you visit.`;
+  say.textContent = `${first.name} is yours: ${DEX[first.species].label}, ${first.stage.toLowerCase()}. It grows on the days you visit. Tap it to meet it, or tap the water.`;
+  setTimeout(() => { say.textContent = ''; }, 12000);
 }
 open();
 })();

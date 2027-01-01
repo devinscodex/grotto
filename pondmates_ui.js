@@ -338,7 +338,7 @@ function about(water, r, x, y) {
     make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}),
     facts(kind),
     make('div', {className: 'pm-actions'},
-      btn('Field guide', () => { view = 'dex'; story = null; chosen = r.species; draw(); }),
+      btn('Field guide', () => { host.reveal?.(); view = 'dex'; story = null; chosen = r.species; draw(); }),
       ...(swaps(r) ? [btn(artName(r), () => { nextArt(r); about(water, r, x, y); })] : []),
       btn('Close', () => card.remove())));
   float(water, card, x, y);
@@ -371,8 +371,8 @@ function peek(water, c, x, y) {
     make('div', {className: 'pm-note', textContent: c.log?.findLast(entry => entry.includes(' Watched: ')) ?? ''}),
     make('div', {className: 'sx-note', textContent: c.fingerprint ? `record ${c.fingerprint}` : ''}),
     make('div', {className: 'pm-actions'},
-      btn('Full record', () => { const full = find(c.id); full.querySelector('details').open = true; full.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }),
-      btn('Field guide', () => { view = 'dex'; story = null; chosen = c.species; draw(); }),
+      btn('Full record', () => { host.reveal?.(); const full = find(c.id); full.querySelector('details').open = true; full.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }),
+      btn('Field guide', () => { host.reveal?.(); view = 'dex'; story = null; chosen = c.species; draw(); }),
       // the card stays open, and shows the change
       ...(swaps(c) ? [btn(artName(c), () => { nextArt(c); find(c.id)?.replaceWith(record(c)); peek(water, c, x, y); })] : []),
       ...(host.pond.draws(c.species) && !c.resting ? [btn('Watch', () => { card.remove(); study(water, c); })] : []),
@@ -419,17 +419,23 @@ function tank() {
   const water = make('div', {className: 'pm-tank', title: TOOLS[tool][1]});
   const creature = e => data.creatures.find(c => c.id === host.pond.at(e.clientX, e.clientY));
   // creatures swim past the edges of the box, so the whole view listens, not the box alone
-  const free = e => water.offsetParent && !e.target.closest('button,a,input,select,label,summary,.pm-card,.pm-peek');
+  const free = e => water.offsetParent && !e.target.closest('button,a,input,select,label,summary,.pm-card,.pm-peek,.pm-shelf');
   const around = body.parentElement || body; // the floor's creatures lie below the view itself
   around.onpointerdown = e => {
     if (e.button !== 0 || !free(e)) return;
     const c = creature(e);
-    const r = !c && tool === 'info' && host.pond.resident?.(host.pond.at(e.clientX, e.clientY));
+    // a glass host has no tools: a creature opens its card, open water ripples
+    const use = host.glass ? 'info' : tool;
+    const r = !c && use === 'info' && host.pond.resident?.(host.pond.at(e.clientX, e.clientY));
     if (r) about(water, r, e.clientX, e.clientY);
-    else if (tool === 'info') peek(water, c, e.clientX, e.clientY);
-    else if (tool === 'tap') host.pond.ripple(e.clientX, e.clientY);
+    else if (use === 'info' && (c || !host.glass)) peek(water, c, e.clientX, e.clientY);
+    else {
+      water.querySelector('.pm-peek')?.remove();
+      host.pond.ripple(e.clientX, e.clientY);
+    }
   };
-  water.style.cursor = CURSORS[tool];
+  water.style.cursor = host.glass ? '' : CURSORS[tool];
+  if (host.glass) water.title = '';
   around.oncontextmenu = e => { const c = free(e) && creature(e); if (c) creatureMenu(c)(e); };
   return water;
 }
@@ -445,7 +451,7 @@ function care(water) {
   const tell = text => { said.textContent = [text, moon()].filter(Boolean).join(' · '); };
   tell('');
   const bar = make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'Care'},
-    ...Object.entries(TOOLS).map(([id, [label, title]]) => {
+    ...Object.entries(host.glass ? {} : TOOLS).map(([id, [label, title]]) => {
       const b = btn(label, () => {
         tool = id;
         for (const other of b.parentNode.querySelectorAll('[data-tool]')) other.ariaPressed = String(other === b);
@@ -497,7 +503,7 @@ function pond() {
   learned.setAttribute('role', 'status');
   watch(water, learned);
   return [care(water), water, learned,
-    make('p', {className: 'sx-note', textContent: 'Watch one for a while to record a note on it. Pick a tool above; right-click a creature for its menu.' + (host.pond.still() ? ' Turn Moving on to see them swim.' : '')}),
+    make('p', {className: 'sx-note pm-help', textContent: 'Watch one for a while to record a note on it. Pick a tool above; right-click a creature for its menu.' + (host.pond.still() ? ' Turn Moving on to see them swim.' : '')}),
     ...(data.creatures.some(c => !host.pond.draws(c.species)) ? [make('p', {className: 'sx-note', textContent: 'Some of your creatures are not drawn well enough to swim yet; they are in their records below.'})] : []),
     make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
     data.creatures.length < data.most ? form : make('p', {className: 'sx-note', textContent: `The Grotto holds ${data.most}.`}),
@@ -517,7 +523,14 @@ function draw() {
   const tabs = [tab('Tank', 'tank'), tab('Dex', 'dex'), ...(host.everyone ? [tab('Everyone', 'all')] : [])];
   const row = make('div', {className: 'pm-actions pm-tabs'}, ...tabs);
   version(row);
-  body.replaceChildren(row, ...{tank: pond, dex, all: everyone}[view]());
+  if (!host.glass) return void body.replaceChildren(row, ...{tank: pond, dex, all: everyone}[view]());
+  // the water is the page; everything else waits in a drawer the host opens over it
+  const [bar, water, learned, ...rest] = pond();
+  const scrolled = body.querySelector('.pm-shelf')?.scrollTop ?? 0;
+  const shelf = make('div', {className: 'pm-shelf' + (view === 'tank' ? '' : ' wide')}, row,
+    ...(view === 'tank' ? [bar, ...rest.filter(e => !e.classList.contains('pm-help'))] : {dex, all: everyone}[view]()), host.extras ?? '');
+  body.replaceChildren(water, learned, shelf);
+  shelf.scrollTop = scrolled;
 }
 
 function mount(element, options) {
