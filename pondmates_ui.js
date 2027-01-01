@@ -64,7 +64,20 @@ const find = key => body.querySelector(`[data-id="${CSS.escape(key)}"]`);
 const called = c => c.alias || c.name;
 const nickname = c => { const alias = prompt(`Nickname for ${c.name} (empty to clear)`, c.alias); if (alias !== null) send('alias', {id: c.id, alias}); };
 const rest = c => send('rest', {id: c.id});
-const release = c => { if (confirm(`Release ${called(c)}? Its life log goes with it.`)) send('release', {id: c.id}); };
+let picked = '', freed = '';  // the tile that is open, and who was just set free
+// a glass host keeps the last one set free, so it offers undo in place of a question
+const release = c => {
+  if (host.glass) { freed = called(c); picked = ''; host.reveal?.(); return send('release', {id: c.id}); }
+  if (confirm(`Release ${called(c)}? Its life log goes with it.`)) send('release', {id: c.id});
+};
+// open one creature's full record
+const openRecord = c => {
+  host.reveal?.();
+  if (host.glass) { picked = c.id; view = 'tank'; draw(); }
+  const card = find(c.id);
+  card.querySelector('details').open = true;  // the life log
+  card.scrollIntoView({block: 'nearest'});
+};
 // this one creature's art, stepped through whatever its kind has at this stage
 const ARTS = {line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic'};
 const swaps = c => host.pond.draws(c.species) && host.pond.looks(c.species, c.level).length > 1;
@@ -81,12 +94,12 @@ const nextArt = c => {
 const swapArt = c => { nextArt(c); draw(); };
 
 const creatureMenu = c => e => host.menu(e, [
-  ['Open record', () => { const card = find(c.id); card.querySelector('details').open = true; card.scrollIntoView({block: 'center'}); }],
+  ['Open record', () => openRecord(c)],
   ['Dex entry', () => { view = 'dex'; story = null; chosen = c.species; draw(); find(c.species).scrollIntoView(); }],
   ['Nickname', () => nickname(c)],
   ...(swaps(c) ? [[artName(c), () => swapArt(c)]] : []),
   [c.resting ? 'Let it swim' : 'Rest', () => rest(c)],
-  ['Release', () => release(c)],
+  [host.glass ? 'Set free' : 'Release', () => release(c)],
 ]);
 
 // a creature the pond can draw gets the same drawing on its card
@@ -124,9 +137,12 @@ function watch(water, learned) {
         data = d;
         const now = d.creatures.find(x => x.id === c.id);
         if (now && water.isConnected) {
-          const card = record(now);
-          card.querySelector('details').open = find(c.id).querySelector('details').open;
-          find(c.id).replaceWith(card);
+          const old = find(c.id);  // a glass host shows one record at a time
+          if (old) {
+            const card = record(now);
+            card.querySelector('details').open = old.querySelector('details').open;
+            old.replaceWith(card);
+          }
           learned.textContent = `Note recorded for ${called(now)}.`;
         }
       }).catch(e => { learned.textContent = e.message; }).finally(() => sending.delete(c.id));
@@ -134,6 +150,23 @@ function watch(water, learned) {
     const next = JSON.stringify(time);
     if (next !== localStorage.getItem(WATCHED)) localStorage.setItem(WATCHED, next);
   }, 1000);
+}
+
+// the field entry, for a host that sends the whole hash: the specimen, its genes, its kind, and what the hash decided
+function fieldEntry(c) {
+  const kind = data.dex[c.species], list = rows => make('dl', {className: 'pm-data'}, ...rows.flatMap(([k, ...v]) => [make('dt', {textContent: k}), make('dd', {}, ...v)]));
+  const swatch = ink => { const s = make('i', {className: 'pm-swatch', title: ink}); s.style.background = ink; return s; };
+  const part = (title, ...kids) => [make('h5', {textContent: title}), ...kids];
+  return make('details', {className: 'pm-entry-field'}, make('summary', {textContent: 'Field entry'}),
+    ...part('Specimen', list([
+      ['Number', `No. ${String(inOrder().indexOf(c.species) + 1).padStart(2, '0')} · ${kind.group}`],
+      ['Species', kind.label + ' · ', make('em', {textContent: kind.latin})],
+      ['Age here', `${c.known} day${c.known === 1 ? '' : 's'} · ${c.points} visit${c.points === 1 ? '' : 's'} · ${c.stage}`],
+      ['Traits (play)', [c.temperament, c.traits].filter(Boolean).join(', ')]])),
+    ...part('Genome', list(c.genes.map(([k, v, odds]) => [k, ...(Array.isArray(v) ? v.flatMap(ink => [swatch(ink), ink + ' ']) : [v + ' ']), make('small', {textContent: `(${odds})`})]))),
+    ...part('Marine biology · sourced', facts(kind)),
+    ...part('Hash', make('code', {textContent: c.hash}), list(c.stats),
+      make('p', {className: 'sx-note', textContent: 'The genes are rolled at random when it arrives. SHA-256 of genes, birth time and id then settles the name, colouring and temperament.'})));
 }
 
 function record(c) {
@@ -149,11 +182,12 @@ function record(c) {
     make('div', {className: 'sx-note', textContent: c.fingerprint ? `record ${c.fingerprint}` : ''}),
     make('div', {className: 'sx-note', textContent: c.created ? `made ${c.created.slice(0, 16).replace('T', ' ')} by ${c.owner}` : ''}),
     make('details', {}, make('summary', {textContent: 'Life log'}), ...c.log.map(line => make('p', {textContent: line}))),
+    ...(c.hash ? [fieldEntry(c)] : []),
     make('div', {className: 'pm-actions'},
       ...(swaps(c) ? [btn(artName(c), () => swapArt(c))] : []),
       btn('Nickname', () => nickname(c)),
       btn(c.resting ? 'Let it swim' : 'Rest', () => rest(c)),
-      btn('Release', () => release(c))));
+      btn(host.glass ? 'Set free' : 'Release', () => release(c))));
   card.dataset.id = c.id;
   return card;
 }
@@ -371,7 +405,7 @@ function peek(water, c, x, y) {
     make('div', {className: 'pm-note', textContent: c.log?.findLast(entry => entry.includes(' Watched: ')) ?? ''}),
     make('div', {className: 'sx-note', textContent: c.fingerprint ? `record ${c.fingerprint}` : ''}),
     make('div', {className: 'pm-actions'},
-      btn('Full record', () => { host.reveal?.(); const full = find(c.id); full.querySelector('details').open = true; full.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }),
+      btn('Full record', () => openRecord(c)),
       btn('Field guide', () => { host.reveal?.(); view = 'dex'; story = null; chosen = c.species; draw(); }),
       // the card stays open, and shows the change
       ...(swaps(c) ? [btn(artName(c), () => { nextArt(c); find(c.id)?.replaceWith(record(c)); peek(water, c, x, y); })] : []),
@@ -510,6 +544,68 @@ function pond() {
     make('div', {className: 'pm-grid'}, ...data.creatures.map(record))];
 }
 
+// every creature as a small picture: yours in their twelve places, then the residents. Only one is open at a time.
+function tiles(bar, rest) {
+  const form = rest.find(e => e.classList.contains('pm-adopt'));
+  if (form) form.hidden = data.creatures.length > 0;
+  const open = make('div', {className: 'pm-open'});
+  const tile = (key, picture, name, extra, onclick) => {
+    const b = make('button', {type: 'button', className: 'pm-tile', onclick}, picture, make('span', {textContent: name}), make('small', {textContent: extra}));
+    b.dataset.tile = key;
+    return b;
+  };
+  const press = key => {
+    picked = key;
+    for (const b of open.parentNode.querySelectorAll('[data-tile]')) b.ariaPressed = String(b.dataset.tile === key);
+    open.scrollIntoView({block: 'nearest'});
+  };
+  // close the drawer and bracket that one in the water for a few seconds
+  const showMe = id => btn('Show me', () => {
+    host.reveal?.(false);
+    host.pond.focus(id);
+    setTimeout(() => host.pond.focus(null), 6000);
+  });
+  const mine = c => {
+    press(c.id);
+    const card = record(c);
+    if (host.pond.draws(c.species) && !c.resting) card.querySelector('.pm-actions').prepend(showMe(c.id));
+    open.replaceChildren(card);
+  };
+  const portrait = spec => {
+    const canvas = make('canvas', {className: 'pm-portrait'});
+    host.pond.portrait(canvas, spec);
+    return canvas;
+  };
+  const resident = r => {
+    press(r.id);
+    const kind = data.dex[r.species];
+    open.replaceChildren(make('div', {className: 'pm-card'}, make('strong', {textContent: kind.label}), make('em', {textContent: kind.latin}),
+      make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}), facts(kind),
+      make('div', {className: 'pm-actions'}, showMe(r.id))));
+  };
+  const yours = data.creatures.map(c => tile(c.id, likeness(c), called(c), c.resting ? 'resting' : c.stage, () => mine(c)));
+  const empty = Array.from({length: data.most - yours.length}, () => tile('', make('span', {className: 'pm-plus', textContent: '+'}), 'Welcome', 'one', () => {
+    form.hidden = false;
+    form.scrollIntoView({block: 'nearest'});
+    form.querySelector('select').focus();
+  }));
+  const others = host.pond.residents().map(r => tile(r.id, portrait({...r, genome: {size: 1}}), data.dex[r.species].label, 'resident', () => resident(r)));
+  const undo = freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore'); })) : '';
+  const sheet = make('div', {},
+    undo,
+    make('h4', {textContent: `Yours · ${yours.length} of ${data.most}`}),
+    make('div', {className: 'pm-tiles'}, ...yours, ...empty),
+    ...(form ? [form] : []),
+    open,
+    make('h4', {textContent: 'Residents'}),
+    make('div', {className: 'pm-tiles'}, ...others),
+    make('p', {className: 'sx-note', textContent: 'Small schooling fish, sucker fish and plankton live here too: click them in the water.'}),
+    bar);
+  const again = data.creatures.find(c => c.id === picked);
+  if (again) queueMicrotask(() => mine(again));
+  return [sheet];
+}
+
 function everyone() {
   const table = make('table', {className: 'sx-table'}, make('tr', {}, ...['Owner', 'Species', 'Category', 'Born', 'Stage'].map(t => make('th', {textContent: t}))));
   host.everyone().then(out => {
@@ -528,7 +624,7 @@ function draw() {
   const [bar, water, learned, ...rest] = pond();
   const scrolled = body.querySelector('.pm-shelf')?.scrollTop ?? 0;
   const shelf = make('div', {className: 'pm-shelf' + (view === 'tank' ? '' : ' wide')}, row,
-    ...(view === 'tank' ? [bar, ...rest.filter(e => !e.classList.contains('pm-help'))] : {dex, all: everyone}[view]()), host.extras ?? '');
+    ...(view === 'tank' ? tiles(bar, rest) : {dex, all: everyone}[view]()), host.extras ?? '');
   body.replaceChildren(water, learned, shelf);
   shelf.scrollTop = scrolled;
 }

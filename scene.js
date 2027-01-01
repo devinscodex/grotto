@@ -22,6 +22,7 @@ const scene = {
   still: () => !(JSON.parse(localStorage.getItem('grotto-pond') || '{}').swim ?? !matchMedia('(prefers-reduced-motion: reduce)').matches),
   at: (x, y) => window.aquarium?.at?.(x, y) ?? null,
   resident: id => window.aquarium?.resident?.(id) ?? null,
+  residents: () => window.aquarium?.residents?.() ?? [],
   above: on => window.aquarium?.above?.(on) ?? false,
   zoom: next => window.aquarium?.zoom?.(next) ?? 1,
   focus: id => window.aquarium?.focus?.(id),

@@ -76,12 +76,42 @@ function grow(tank) {
   }
 }
 
+// the same odds the code above uses, counted over all 256 values of a byte
+const ways = test => Array.from({length: 256}, (_, b) => b).filter(test).length;
+const pct = n => `${(100 * n / 256).toFixed(1)}%`;
+// what the creature's SHA-256 decided, and what was rolled before it
+function hashStats(c, mark) {
+  const byte = i => parseInt(mark.slice(2 * i, 2 * i + 2), 16), hex = i => mark.slice(2 * i, 2 * i + 2);
+  const rare = RARE[c.species], list = VARIETIES[c.species], isRare = rare && byte(29) * 20 < 256;
+  const rows = [['Name', `bytes 0–9 (${mark.slice(0, 20)}) spell ${c.name}`],
+    ['Temperament', `byte 31 = ${hex(31)} → ${byte(31)} mod 4 → ${TEMPERS[byte(31) % 4]} (25% each)`]];
+  if (rare) rows.push(['Rare roll', `byte 29 = ${hex(29)} → ${byte(29)}; rare below 13 (${pct(ways(b => b * 20 < 256))}) → ${isRare ? 'rare' : 'common'}`]);
+  if (isRare) rows.push(['Colouring', `byte 28 = ${hex(28)} → ${variety(c.species, mark)}`]);
+  else if (list) rows.push(['Colouring', `byte 30 = ${hex(30)} → ${byte(30)} mod ${list.length} → ${variety(c.species, mark)} (${pct(ways(b => b % list.length === byte(30) % list.length))} of common ones)`]);
+  rows.push(['Gene sets', Object.values(GENES).reduce((n, v) => n * v.length, 1).toLocaleString('en-US') + ' possible']);
+  return rows;
+}
+
+// the rolled genes in words: [gene, value, odds]; colours come as the two inks, for swatches
+function geneRows(c) {
+  const g = c.genome, odds = k => `1 in ${GENES[k].length}`, painted = ['koi', 'hammerhead'].includes(c.species);
+  return [
+    ['Colours', g.colours, odds('colours') + (painted ? ', not shown: its colouring covers them' : '')],
+    ['Size', ['small', 'medium', 'large', 'very large'][GENES.size.indexOf(g.size)], odds('size')],
+    ['Build', `length ${g.shape[0]} of 3, girth ${g.shape[1]} of 2`, odds('shape')],
+    ['Marks', g.marks, odds('marks') + (c.species === 'hammerhead' ? ', not shown: sharks mark by id' : '')],
+    ['Tail', g.tail || 'plain', odds('tail')], ['Crest', g.crest || 'none', odds('crest')],
+    ['Speckle', g.glyph, odds('glyph')], ['Eyes', g.eyes, odds('eyes')],
+  ];
+}
+
 async function view(tank) {
   const creatures = [];
   for (const c of tank.creatures) {
     const kind = DEX[c.species], at = Math.max(stageAt(c.species, c.stage), 0), next = kind.stages[at + 1];
     const mark = await sha(JSON.stringify([c.genome, c.made, c.id]));
-    creatures.push({...c, created: '', owner: '', points: c.credited.length, fingerprint: mark.slice(0, 12), temperament: TEMPERS[parseInt(mark.slice(-2), 16) % 4],
+    const known = Math.max(0, Math.round((Date.parse(today()) - Date.parse(c.born)) / 864e5));
+    creatures.push({...c, stats: hashStats(c, mark), genes: geneRows(c), known, created: '', owner: '', points: c.credited.length, fingerprint: mark.slice(0, 12), hash: mark, temperament: TEMPERS[parseInt(mark.slice(-2), 16) % 4],
       variety: variety(c.species, mark), level: at, next: next ? {stage: next.name, at: next.at} : null});
   }
   const dex = Object.fromEntries(Object.entries(DEX).map(([k, kind]) => [k, {...kind, raised: stageAt(k, tank.raised[k]) + 1}]));
@@ -103,10 +133,19 @@ async function call(action, body = {}) {
     const made = new Date().toISOString(), traits = [...DEX[body.species].traits].sort(() => random(3) - 1).slice(0, 2);
     const name = word(await sha(JSON.stringify([genome, made, id])));
     tank.creatures.push({id, species: body.species, name, born: day, made, genome, stage: '', traits: traits.join(', '), alias: '', resting: '', art: '', seen: [], credited: [], log: []});
+  } else if (action === 'restore') {
+    // the last one set free comes back, checked like anything from a file
+    const raw = localStorage.getItem(KEY + '-freed');
+    if (raw && tank.creatures.length >= MOST) throw new Error(`the Grotto holds ${MOST}`);
+    if (raw) tank.creatures.push(...clean({grotto: 1, creatures: [JSON.parse(raw)]}).creatures.filter(b => !tank.creatures.some(c => c.id === b.id)));
+    localStorage.removeItem(KEY + '-freed');
   } else if (action) {
     const c = tank.creatures.find(x => x.id === body.id);
     if (!c) throw new Error('no such creature');
-    if (action === 'release') tank.creatures.splice(tank.creatures.indexOf(c), 1);
+    if (action === 'release') {
+      localStorage.setItem(KEY + '-freed', JSON.stringify(c));
+      tank.creatures.splice(tank.creatures.indexOf(c), 1);
+    }
     else if (action === 'observe' && NOTES.includes(body.note)) c.seen = [...new Set([...c.seen, body.note])];
     else if (action === 'art' && ARTS.includes(body.art)) c.art = body.art;
     else if (action === 'rest') c.resting = c.resting ? '' : 'yes';
@@ -155,12 +194,19 @@ stir();
 const extras = document.getElementById('extras');
 extras.hidden = false;
 const open = () => window.Pondmates.mount(panel, {call, menu, pond: scene, earn: 'Creatures grow by the days you visit.',
-  glass: true, extras, reveal: () => shelve(true)});
+  glass: true, extras, reveal: (on = true) => shelve(on)});
 document.getElementById('export').onclick = () => {
   const link = make('a', {href: URL.createObjectURL(new Blob([JSON.stringify(load(), null, 1)], {type: 'application/json'})), download: `grotto-${today()}.json`});
   link.click();
   URL.revokeObjectURL(link.href);
+  localStorage.setItem(KEY + '-saved', today());
+  lastSaved();
 };
+const lastSaved = () => {
+  const day = localStorage.getItem(KEY + '-saved');
+  document.getElementById('saved').textContent = day ? `Last saved ${day}.` : 'Not saved yet. Export keeps a copy.';
+};
+lastSaved();
 const pick = document.getElementById('file');
 document.getElementById('import').onclick = () => pick.click();
 pick.onchange = async () => {

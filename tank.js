@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.5'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.6'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -216,9 +216,9 @@ function wag(rows, lift) {
 const SPINE = 14, CW = 7.8;
 // length in px by life stage; half-width along the body as a share of length, snout 0 .. tail 1
 const OVER = {
-  koi: {len: [0, 0, 70, 125, 180], sway: 0.09, head: 0, fin: 0.14, eye: [0.08, 0.7],
+  koi: {len: [0, 0, 70, 125, 180], sway: 0.09, head: 0, fin: 0.14,
     half: [[0, 0.04], [0.07, 0.12], [0.22, 0.17], [0.45, 0.17], [0.66, 0.1], [0.82, 0.035], [0.88, 0.04], [1, 0.13]]},
-  hammerhead: {len: [100, 160, 230, 320], sway: 0.07, head: 0.035, fin: 0.18, eye: [0.04, 1],
+  hammerhead: {len: [100, 160, 230, 320], sway: 0.07, head: 0.035, fin: 0.18,
     half: [[0, 0.14], [0.03, 0.21], [0.08, 0.19], [0.11, 0.05], [0.3, 0.095], [0.5, 0.08], [0.75, 0.035], [0.92, 0.014], [1, 0.014]]},
 };
 const overAt = (species, stage) => !!OVER[species]?.len[stage];
@@ -281,11 +281,10 @@ function overhead(spec, stage, spine, phase, cw) {
   if (shark) for (const v of [-1, 1]) line(point(0.9, 0), point(1.07, v * 5), paint('f', 0.9, 0));
   else line(point(1, -1), point(0.93, 0), paint('f', 1, 0)), line(point(0.93, 0), point(1, 1), paint('f', 1, 0));
   if (shark) {
-    // the hammer: a solid bar across the snout with an eye standing out at each end
+    // the hammer: a solid bar across the snout
     for (const s of [0, 0.035, 0.07]) line(point(s, -1), point(s, 1), paint(' ', s, 0));
     for (let v = -0.85; v <= 0.85; v += 0.1) put(point(0.035, v), '=', paint(' ', 0.035, v));
   }
-  for (const v of [-1, 1]) put(point(kind.eye[0], v * kind.eye[1] * (shark ? 1.12 : 1)), '@', paint('e', 0, 0));
   if (spec.genome?.crest) put(point(0.19, 0), spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
   if (spec.genome?.tail) put(point(1.12, 0), spec.genome.tail, paint('f', 1, 0));
 
@@ -1041,6 +1040,9 @@ function resident(id) {
   return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true} : null;
 }
 
+// everyone who lives here and is nobody's, for a host that lists them
+const residents = () => (tank?.fish ?? []).filter(f => f.spec.nobody).map(f => ({...resident(f.spec.id), variety: f.spec.variety}));
+
 // read with no value; a boolean switches the whole tank between side view and the pond seen from above
 function above(on) {
   if (on !== undefined) {
@@ -1150,4 +1152,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, set, focus, where, above, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, residents, set, focus, where, above, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};

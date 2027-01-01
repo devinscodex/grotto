@@ -254,6 +254,7 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   check("they turn in arcs, never on the spot", sharpest < 0.1 && slowest > 5);
   check("they stay on the pond", lost === 0);
   check("overhead art has no cell backgrounds", mine.every(c => bake(c, c.species === "koi" ? 4 : 3, "s1", 1).cells.every(k => !k[4])));
+  check("overhead art has no eyes", mine.every(c => bake(c, c.species === "koi" ? 4 : 3, "s1", 1).cells.every(k => k[2] !== "@")));
 }
 // one switch turns the whole tank into the pond, and back
 {
