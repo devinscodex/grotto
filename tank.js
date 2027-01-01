@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.7'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.8'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -216,9 +216,9 @@ function wag(rows, lift) {
 const SPINE = 14, CW = 7.8;
 // length in px by life stage; half-width along the body as a share of length, snout 0 .. tail 1
 const OVER = {
-  koi: {len: [0, 0, 70, 125, 180], sway: 0.09, head: 0, fin: 0.14,
+  koi: {len: [0, 0, 105, 188, 270], sway: 0.09, head: 0, fin: 0.14,
     half: [[0, 0.04], [0.07, 0.12], [0.22, 0.17], [0.45, 0.17], [0.66, 0.1], [0.82, 0.035], [0.88, 0.04], [1, 0.13]]},
-  hammerhead: {len: [100, 160, 230, 320], sway: 0.07, head: 0.035, fin: 0.18,
+  hammerhead: {len: [120, 190, 275, 385], sway: 0.07, head: 0.035, fin: 0.18,
     half: [[0, 0.14], [0.03, 0.21], [0.08, 0.19], [0.11, 0.05], [0.3, 0.095], [0.5, 0.08], [0.75, 0.035], [0.92, 0.014], [1, 0.014]]},
 };
 const overAt = (species, stage) => !!OVER[species]?.len[stage];
@@ -229,12 +229,13 @@ function halfWidth(half, s) {
   return wa + (wb - wa) * clamp((s - a) / (b - a), 0, 1);
 }
 // how long this creature is, with its size and length genes
-const overLength = (spec, stage) => OVER[spec.species].len[stage] * [0.82, 1, 1.18, 1.35][sizeStep(spec, stage) + 1] * (1 + 0.12 * ((spec.genome?.shape?.[0] ?? 1) - 1));
+const overLength = (spec, stage) => (window.innerWidth < 700 ? 0.67 : 1) * OVER[spec.species].len[stage] * [0.82, 1, 1.18, 1.35][sizeStep(spec, stage) + 1] * (1 + 0.12 * ((spec.genome?.shape?.[0] ?? 1) - 1));
 const straightSpine = (x, y, dir, len) => Array.from({length: SPINE}, (_, i) => [x - Math.cos(dir) * (i * len) / (SPINE - 1), y - Math.sin(dir) * (i * len) / (SPINE - 1)]);
-// the glyph that runs the way a line does
-const stroke = (dx, dy) => (Math.abs(dy) < 0.45 * Math.abs(dx) ? '-' : Math.abs(dx) < 0.45 * Math.abs(dy) ? '|' : dx * dy > 0 ? '\\' : '/');
+// dense at the spine, thinning to dots at the edge; no '@', which would read as an eye
+const RAMP = '%##*+=-:.';
+const shade = d => RAMP[Math.min(RAMP.length - 1, Math.floor(clamp(d, 0, 1) ** 1.6 * RAMP.length))];
 
-// cells for one fish along `spine` (px, head first); no backgrounds, the outline draws the shape
+// cells for one fish along `spine` (px, head first); no backgrounds, the shading draws the shape
 function overhead(spec, stage, spine, phase, cw) {
   const kind = OVER[spec.species], paint = paintFor(spec, stage), shark = spec.species === 'hammerhead';
   const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.3 : 1;
@@ -251,40 +252,39 @@ function overhead(spec, stage, spine, phase, cw) {
     const x = Math.floor(px / cw), y = Math.floor(py / ROW);
     map.set(x + ',' + y, [x, y, ch, ink]);
   };
-  const line = (a, b, ink) => {
-    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4) + 1, ch = stroke(b[0] - a[0], b[1] - a[1]);
-    for (let i = 0; i <= n; i++) put([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n], ch, ink);
+  // a thin triangle of light characters, for fins and tails
+  const web = (a, b, c, ink) => {
+    const n = Math.ceil(Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - a[0], c[1] - a[1])) / 3) + 1;
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= i; j++) {
+      const u = i / n, v = i ? j / i : 0;
+      put([a[0] + (b[0] + (c[0] - b[0]) * v - a[0]) * u, a[1] + (b[1] + (c[1] - b[1]) * v - a[1]) * u], u < 0.5 ? '=' : u < 0.8 ? ':' : '.', ink);
+    }
   };
-  const steps = Math.ceil(len / 3);
-  for (let i = 1; i < steps; i++) {
-    const s = i / steps, across = Math.ceil((halfWidth(kind.half, s) * len * girth) / 3);
-    for (let j = -across + 1; j < across; j++) put(point(s, j / across), shark && Math.abs(j / across) > 0.45 ? '.' : ':', paint(' ', s, j / across));
-  }
-  // fins: two pectorals that flick, and on a shark the dark ridge of the tall dorsal
+  // fins first, so the body covers their roots: two pectorals that flick
   for (const side of [-1, 1]) {
     const root = point(0.24, side), back = point(0.34, side), out = point(0.24, side * 2), aft = point(0.45, side);
     const reach = Math.hypot(out[0] - root[0], out[1] - root[1]) || 1, lean = 0.55 + 0.25 * Math.sin(phase * 1.7 + side);
     const span = len * kind.fin;
     const tip = [root[0] + (((out[0] - root[0]) / reach) * (1 - lean * 0.5) + ((aft[0] - root[0]) / (len * 0.21)) * lean) * span,
       root[1] + (((out[1] - root[1]) / reach) * (1 - lean * 0.5) + ((aft[1] - root[1]) / (len * 0.21)) * lean) * span];
-    line(root, tip, paint('f', 0.3, side));
-    line(tip, back, paint('f', 0.35, side));
+    web(root, tip, back, paint('f', 0.3, side));
   }
-  if (shark) for (let s = 0.3; s <= 0.52; s += 0.012) put(point(s, 0), '#', mix(paint('f', s, 0), '#1c2b3a', 0.35));
-  // the outline, both flanks and across the snout and tail
-  const ends = shark ? 0.97 : 1;
-  for (const v of [-1, 1]) for (let i = 0; i < steps * ends; i++) {
-    const a = point(i / steps, v), b = point((i + 1) / steps, v);
-    put(a, stroke(b[0] - a[0], b[1] - a[1]), paint(' ', i / steps, v));
+  // the tail: a shark's two long lobes, a koi's soft fan
+  if (shark) for (const v of [-1, 1]) web(point(0.9, 0), point(1.08, v * 7), point(0.98, 0), paint('f', 0.9, 0));
+  else for (const v of [-1, 1]) web(point(0.9, 0), point(1.14, v * 1.3), point(1.02, 0), paint('f', 1, 0));
+  // the body, each cell shaded by its distance from the spine
+  const body = new Map();
+  const steps = Math.ceil(len / 3);
+  for (let i = 0; i <= steps; i++) {
+    const s = i / steps, across = Math.ceil((halfWidth(kind.half, s) * len * girth) / 3) || 1;
+    for (let j = -across; j <= across; j++) {
+      const p = point(s, j / across), key = Math.floor(p[0] / cw) + ',' + Math.floor(p[1] / ROW), d = Math.abs(j / across);
+      if (!body.has(key) || d < body.get(key)[0]) body.set(key, [d, p, s, j / across]);
+    }
   }
-  line(point(0, -1), point(0, 1), paint(' ', 0, 0));
-  if (shark) for (const v of [-1, 1]) line(point(0.9, 0), point(1.07, v * 5), paint('f', 0.9, 0));
-  else line(point(1, -1), point(0.93, 0), paint('f', 1, 0)), line(point(0.93, 0), point(1, 1), paint('f', 1, 0));
-  if (shark) {
-    // the hammer: a solid bar across the snout
-    for (const s of [0, 0.035, 0.07]) line(point(s, -1), point(s, 1), paint(' ', s, 0));
-    for (let v = -0.85; v <= 0.85; v += 0.1) put(point(0.035, v), '=', paint(' ', 0.035, v));
-  }
+  for (const [d, p, s, v] of body.values()) put(p, shade(shark && s < 0.1 ? d * 0.55 : d), paint(' ', s, v)); // the hammer stays solid to its tips
+  // on a shark the dark ridge of the tall dorsal
+  if (shark) for (let s = 0.3; s <= 0.52; s += 0.012) put(point(s, 0), '#', mix(paint('f', s, 0), '#1c2b3a', 0.55));
   if (spec.genome?.crest) put(point(0.19, 0), spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
   if (spec.genome?.tail) put(point(1.12, 0), spec.genome.tail, paint('f', 1, 0));
 
@@ -422,7 +422,8 @@ let canvas = null, tank = null, timer = 0, custom = null, pointed = null, deboun
 const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function settings() {
-  try { return {off: [], glow: 65, ...JSON.parse(localStorage.getItem(SAVED) || '{}')}; } catch { return {off: [], glow: 65}; }
+  const usual = {off: [], glow: 65, above: true};
+  try { return {...usual, ...JSON.parse(localStorage.getItem(SAVED) || '{}')}; } catch { return usual; }
 }
 
 const WATER = {dark: ['#0f4f63', '#08304a', '#051a2a'], light: ['#e4f4f6', '#cbe6ec', '#b4d4dd'],
@@ -548,8 +549,9 @@ function makeTank(width, height, cw, light) {
   // nobody's own creatures: a small cast, and a grown hammerhead that simply lives here
   const list = custom?.filter(c => c.species in ROOTED || SPECIES.some(k => k.key === c.species))
     ?? ['koi', 'koi', 'koi', 'jellyfish'].map((species, i) => ({id: 'pond' + i, species}));
+  const pond = !!settings().above; // seen from above, on a lily pond
   const resident = width < 600 ? [] : [{id: 'resident', species: 'hammerhead', stage: 2, nobody: true},
-    ...['clown', 'tang', 'clown', 'tang'].map((variety, i) => ({id: variety + i, species: 'koi', variety, stage: 3, nobody: true}))];
+    ...['clown', 'tang', 'clown', 'tang'].slice(0, pond ? 2 : 4).map((variety, i) => ({id: variety + i, species: 'koi', variety, stage: 3, nobody: true}))];
   const moving = [...resident, ...list.filter(c => !isStill(c))];
   const fish = moving.map((spec, i) => newSwimmer(spec, width, height, i, moving.length));
   // everyone keeps a depth of its own, spread top to bottom in an order its genome and temperament decide
@@ -563,7 +565,6 @@ function makeTank(width, height, cw, light) {
   const long = f => bake(f.spec, f.stage, 's1', 1).width;
   const longest = Math.max(1, ...fish.map(long));
   for (const f of fish) f.z = 0.02 + 0.26 * (long(f) / longest) + f.z / 4;
-  const pond = !!settings().above; // seen from above, on a lily pond
   const resting = list.filter(isStill);
   const eggs = resting.map((spec, i) => ({spec, stage: stageOf(spec), x: width * (0.08 + (0.84 * (i + 0.2 + 0.6 * seeded(spec.id)())) / resting.length)}));
   const rnd = seeded('life');
@@ -773,10 +774,16 @@ const suckers = t => [0.3, 0.75].map((at, i) => ({x: Math.round(t.cols * (at + M
 
 // lily pads on the pond, each with its notch: [across, down, size]
 const PADS_AT = [[0.1, 0.16, 2], [0.86, 0.22, 1], [0.78, 0.8, 2], [0.18, 0.74, 1]];
-const PAD = [['  _.--._', ' /      \\', '(   >----)', " \\      /", "  '-..-'"], [' .--.', '(  >-)', " '--'"]];
+// solid leaves: a shaded disc with a wedge cut out on the right
 function lilies(t) {
-  for (const [ax, ay, size] of PADS_AT)
-    PAD[size === 2 ? 0 : 1].forEach((line, y) => t.grid.text(Math.round(t.cols * ax) - 4, Math.round(t.rows * ay) + y, line, t.tint('#6fbf73', 0.05)));
+  for (const [ax, ay, size] of PADS_AT) {
+    const rx = size * 5, ry = size * 2 + 0.5, cx = Math.round(t.cols * ax), cy = Math.round(t.rows * ay);
+    for (let y = -Math.floor(ry); y <= ry; y++) for (let x = -rx; x <= rx; x++) {
+      const u = x / rx, v = y / ry, d = u * u + v * v;
+      if (d > 1.05 || (u > 0 && Math.abs(v) < u * 0.35)) continue;
+      t.grid.put(cx + x, cy + y, d < 0.08 ? '+' : d < 0.65 ? '#' : ':', t.tint(d < 0.65 ? '#4f9a58' : '#7fcf83', 0.05));
+    }
+  }
 }
 
 function compose(t) {
@@ -820,7 +827,7 @@ function compose(t) {
     // sucker fish graze along the floor: crawl, stop, crawl
     for (const s of suckers(t)) grid.text(s.x, s.y, s.way ? '>=##(o' : 'o)##=<', tint('#c3d67a', 0.1));
   }
-  for (const e of t.school) grid.text(Math.round(e.x / t.cw) - 1, Math.round(e.y / ROW), REEF[e.vx >= 0 ? 0 : 1], tint(e.ink, 0.15));
+  if (!t.pond) for (const e of t.school) grid.text(Math.round(e.x / t.cw) - 1, Math.round(e.y / ROW), REEF[e.vx >= 0 ? 0 : 1], tint(e.ink, 0.15));
   // the far ones first
   const near = [...t.fish].sort((a, b) => b.z - a.z);
   // on the pond each fish casts a soft shadow on the bed
@@ -1008,7 +1015,7 @@ function at(clientX, clientY) {
   for (const f of [...tank.fish].sort((a, b) => !!a.spec.nobody - !!b.spec.nobody || a.z - b.z)) if (under(pose(tank, f), f.spec.id)) return f.spec.id;
   // the small life that is nobody's, caught with the same cell of grace
   const near = (col, row, long) => Math.abs(y - row) <= 1 && x >= col - 1 && x <= col + long;
-  if (tank.school.some(e => near(Math.round(e.x / tank.cw) - 1, Math.round(e.y / ROW), 3))) return 'wild:school';
+  if (!tank.pond && tank.school.some(e => near(Math.round(e.x / tank.cw) - 1, Math.round(e.y / ROW), 3))) return 'wild:school';
   if (!tank.pond && suckers(tank).some(s => near(s.x, s.y, 6))) return 'wild:sucker';
   if (tank.plankton.some(e => near(Math.round(e.x / tank.cw), Math.round(e.y / ROW), 1))) return 'wild:plankton';
   return null;

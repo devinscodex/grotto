@@ -30,7 +30,7 @@ function pond(seed) {
     style: {}, width: W, height: H, offsetParent: null, getClientRects: () => [1], parentElement: null, clientWidth: W, clientHeight: H,
     getContext: () => context, setAttribute: noop, remove: noop, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }),
   });
-  const store = {};
+  const store = { 'grotto-pond': '{"above":false}' };
   let tick;
   globalThis.window = globalThis;
   globalThis.devicePixelRatio = 1;
@@ -266,6 +266,17 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   world.api.above(false);
   world.step(FPS);
   check("the side view comes back", !world.api.above() && swimmers().every(f => !f.spine));
+}
+// an untouched browser opens on the pond, with no small school and fewer resident koi
+{
+  const world = pond(7);
+  localStorage.setItem("grotto-pond", "{}");
+  world.api.populate([{ id: "d1", species: "koi", stage: 4 }]);
+  check("the pond from above is the default", world.api.above());
+  check("the pond has two resident koi", world.api.residents().filter(r => r.species === "koi").length === 2);
+  let school = false;
+  for (let y = 4; y < H; y += 10) for (let x = 4; x < W; x += 10) school ||= world.api.at(x, y) === "wild:school";
+  check("no small school from above", !school);
 }
 // watching one: where it is, and the art kept with a creature wins over the browser's
 {
