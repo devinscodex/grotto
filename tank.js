@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.15'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.16'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -215,7 +215,7 @@ function wag(rows, lift) {
 const SPINE = 14, CW = 7.8;
 // length in px by life stage; half-width along the body as a share of length, snout 0 .. tail 1
 const OVER = {
-  koi: {len: [0, 0, 50, 76, 105], sway: 0.09, head: 0, fin: 0.14,
+  koi: {len: [0, 30, 50, 76, 105], sway: 0.09, head: 0, fin: 0.14,
     half: [[0, 0.04], [0.07, 0.12], [0.22, 0.17], [0.45, 0.17], [0.66, 0.1], [0.82, 0.035], [0.88, 0.04], [1, 0.13]]},
   hammerhead: {len: [220, 260, 310, 370], sway: 0.07, head: 0.035, fin: 0.18,
     half: [[0, 0.14], [0.03, 0.21], [0.08, 0.19], [0.11, 0.05], [0.3, 0.095], [0.5, 0.08], [0.75, 0.035], [0.92, 0.014], [1, 0.014]]},
@@ -223,11 +223,19 @@ const OVER = {
   blacktip: {len: [170], sway: 0.08, head: 0.02, fin: 0.16, half: [[0, 0.02], [0.12, 0.08], [0.35, 0.1], [0.6, 0.06], [0.9, 0.015], [1, 0.012]]},
   white: {len: [330], sway: 0.06, head: 0.015, fin: 0.19, half: [[0, 0.02], [0.1, 0.09], [0.32, 0.13], [0.6, 0.08], [0.9, 0.018], [1, 0.014]]},
   whale: {len: [480], sway: 0.05, head: 0.008, fin: 0.17, half: [[0, 0.075], [0.08, 0.11], [0.3, 0.13], [0.6, 0.075], [0.9, 0.018], [1, 0.012]]},
-  turtle: {len: [0, 38, 70, 125], sway: 0.012, head: 0, fin: 0.42, rear: 0.2, tail: 'none',
+  turtle: {len: [0, 38, 70, 125], sway: 0.012, head: 0, fin: 0.42, rear: 0.2, tail: 'none', solid: true,
     half: [[0, 0.03], [0.05, 0.07], [0.14, 0.05], [0.2, 0.15], [0.36, 0.28], [0.56, 0.29], [0.72, 0.19], [0.84, 0.05], [0.94, 0.012], [1, 0.008]]},
   manta_ray: {len: [0, 100, 220], sway: 0.012, head: 0, fin: 0, tail: 'none',
     half: [[0, 0.1], [0.12, 0.13], [0.3, 0.4], [0.42, 0.62], [0.5, 0.34], [0.64, 0.07], [0.72, 0.014], [1.2, 0.006]]},
+  // a tadpole is a head and a beating tail; a froglet keeps the tail and grows legs; a frog loses the tail
+  frog: {len: [0, 44, 66, 92], sway: 0.01, head: 0, fin: 0.26, legs: true, tail: 'none', solid: true,
+    half: [[0, 0.06], [0.1, 0.17], [0.22, 0.12], [0.36, 0.2], [0.52, 0.2], [0.64, 0.09], [0.7, 0.02], [1, 0.004]],
+    at: {1: {fin: 0, legs: false, sway: 0.16, half: [[0, 0.08], [0.15, 0.2], [0.35, 0.16], [0.5, 0.05], [1, 0.012]]},
+      2: {sway: 0.1, half: [[0, 0.07], [0.12, 0.17], [0.4, 0.18], [0.6, 0.07], [1, 0.012]]}}},
+  // a bell, drawn by its own routine
+  jellyfish: {len: [0, 0, 38, 80]},
 };
+const kindAt = (table, species, stage) => ({...table[species], ...table[species].at?.[stage]});
 const overAt = (species, stage) => !!OVER[species]?.len[stage];
 function halfWidth(half, s) {
   let i = 1;
@@ -242,9 +250,61 @@ const straightSpine = (x, y, dir, len) => Array.from({length: SPINE}, (_, i) => 
 const RAMP = '%##*+=-:.';
 const shade = d => RAMP[Math.min(RAMP.length - 1, Math.floor(clamp(d, 0, 1) ** 1.6 * RAMP.length))];
 
+// a turtle's shell: a pale rim, dark seams between the plates, each plate lit in its middle
+function shell(paint, s, v, on) {
+  const d = Math.abs(v), body = paint(' ', s, v);
+  if (!on) return [shade(d * 0.5), mix(body, '#ffffff', 0.18)]; // head, neck and tail
+  if (d > 0.78) return ['=', paint('a', s, v)];
+  const along = (s * 6.5 + (d > 0.4 ? 0.5 : 0)) % 1;
+  if (along < 0.16 || Math.abs(d - 0.4) < 0.09) return ['+', mix(body, '#101c0c', 0.38)];
+  return along > 0.4 && along < 0.8 ? ['%', mix(body, paint('a', s, v), 0.55)] : ['#', body];
+}
+// a manta's back: dark, with the pale shoulder patches, and the wings fading toward their tips
+function mantle(paint, s, v) {
+  const d = Math.abs(v), body = mix(paint(' ', s, v), '#ffffff', 0.14); // lifted, or it sinks into the water
+  if (s > 0.17 && s < 0.38 && d > 0.08 && d < 0.55) return [d < 0.34 ? '#' : '%', paint('w', s, v)];
+  if (d < 0.07) return ['%', mix(body, '#0a1220', 0.45)];
+  if (d > 0.72) return [d > 0.9 ? '+' : '%', mix(body, '#0a1220', 0.2)];
+  return [Math.round(s * 30 + d * 12) % 5 ? '#' : '=', mix(body, '#0a1220', 0.12 * d)];
+}
+// a moon jelly: four rings in a bell; from above a disc, from the side a dome trailing threads
+function jelly(spec, stage, beat, above) {
+  const paint = paintFor(spec, stage), r = (overLength(spec, stage) / 2) * (1 + 0.08 * beat), map = new Map();
+  const put = (px, py, ch, ink) => {
+    const x = Math.floor(px / CW), y = Math.floor(py / ROW);
+    map.set(x + ',' + y, [x, y, ch, ink]);
+  };
+  const body = paint(' ', 0.5, 0), ring = paint('a', 0.5, 0), tall = above ? r : r * 0.85;
+  for (let y = -tall; y <= (above ? tall : 0); y += 5) for (let x = -r; x <= r; x += 4) {
+    const d = Math.hypot(x / r, y / tall);
+    if (d <= 1) put(x, y, d > 0.82 ? '+' : d > 0.6 ? ':' : '.', d > 0.82 ? mix(body, '#ffffff', 0.35) : body);
+  }
+  const rings = above ? [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]] : [[-0.34, -0.42], [0.34, -0.42]];
+  for (const [ox, oy] of rings) for (let a = 0; a < 6.3; a += 0.6) put(ox * r + Math.cos(a) * r * 0.2, oy * tall + Math.sin(a) * tall * 0.2, 'o', ring);
+  if (!above) for (let i = -3; i <= 3; i++) for (let y = 8; y < r * (1.5 - Math.abs(i) * 0.12); y += 7)
+    put((i / 3.3) * r + Math.sin(y / 11 + beat * 2 + i) * 4, y, y < r * 0.7 ? ':' : '.', mix(body, '#ffffff', i % 2 ? 0 : 0.2));
+  return framed([...map.values()]);
+}
+// cells moved to start at 0,0, with the reach of each row
+function framed(cells) {
+  const left = Math.min(...cells.map(c => c[0])), top = Math.min(...cells.map(c => c[1])), span = [];
+  let width = 0, height = 0;
+  for (const c of cells) {
+    c[0] -= left;
+    c[1] -= top;
+    const row = (span[c[1]] ||= [c[0], c[0]]);
+    row[0] = Math.min(row[0], c[0]);
+    row[1] = Math.max(row[1], c[0]);
+    width = Math.max(width, c[0] + 1);
+    height = Math.max(height, c[1] + 1);
+  }
+  return {cells, span, width, height, left, top};
+}
+
 // cells for one fish along `spine` (px, head first); no backgrounds, the shading draws the shape
 function overhead(spec, stage, spine, phase, cw) {
-  const kind = OVER[spec.species], paint = paintFor(spec, stage), shark = !['koi', 'turtle', 'manta_ray'].includes(spec.species);
+  if (spec.species === 'jellyfish') return jelly(spec, stage, Math.sin(phase), true);
+  const kind = kindAt(OVER, spec.species, stage), paint = paintFor(spec, stage), shark = !['koi', 'turtle', 'manta_ray', 'frog'].includes(spec.species);
   const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.3 : 1;
   // a point on the body: s along it, v across (-1..1 is inside), with the beat of the tail added
   const point = (s, v) => {
@@ -264,11 +324,16 @@ function overhead(spec, stage, spine, phase, cw) {
     const n = Math.ceil(Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - a[0], c[1] - a[1])) / 3) + 1;
     for (let i = 0; i <= n; i++) for (let j = 0; j <= i; j++) {
       const u = i / n, v = i ? j / i : 0;
-      put([a[0] + (b[0] + (c[0] - b[0]) * v - a[0]) * u, a[1] + (b[1] + (c[1] - b[1]) * v - a[1]) * u], u < 0.5 ? '=' : u < 0.8 ? ':' : '.', ink);
+      put([a[0] + (b[0] + (c[0] - b[0]) * v - a[0]) * u, a[1] + (b[1] + (c[1] - b[1]) * v - a[1]) * u], kind.solid ? (u < 0.6 ? '#' : u < 0.88 ? '%' : '+') : u < 0.5 ? '=' : u < 0.8 ? ':' : '.', ink);
     }
   };
   // fins first, so the body covers their roots: two pectorals that flick, and a turtle's hind pair
   if (kind.rear) for (const side of [-1, 1]) web(point(0.68, side), point(0.9, side * 7), point(0.78, side), paint('f', 0.8, side));
+  if (kind.legs) for (const side of [-1, 1]) { // folded hind legs, kicking out with the beat
+    const kick = 1 + 0.25 * Math.sin(phase), knee = point(0.7, side * 14 * kick), foot = point(1.02, side * 34 * kick);
+    web(point(0.52, side * 0.7), knee, point(0.64, side * 2), paint('f', 0.7, side));
+    web(knee, foot, point(0.82, side * 9), paint('f', 0.9, side));
+  }
   if (kind.fin) for (const side of [-1, 1]) {
     const root = point(0.24, side), back = point(0.34, side), out = point(0.24, side * 2), aft = point(0.45, side);
     const reach = Math.hypot(out[0] - root[0], out[1] - root[1]) || 1, lean = 0.55 + 0.25 * Math.sin(phase * 1.7 + side);
@@ -292,27 +357,17 @@ function overhead(spec, stage, spine, phase, cw) {
   }
   for (const [d, p, s, v] of body.values()) {
     const spot = spec.species === 'whale' && d < 0.8 && (Math.round(s * 40) + 2 * Math.round(v * 5)) % 5 === 0;
-    const plate = spec.species === 'turtle' && s > 0.22 && s < 0.82 && d < 0.85 && (Math.round(s * 18) % 4 === 0 || Math.abs(d - 0.45) < 0.08);
-    put(p, spot ? 'o' : shade(shark && s < 0.1 ? d * 0.55 : d), paint(spot || plate ? 'a' : ' ', s, v)); // a shark's head stays solid
+    const [ch, ink] = spec.species === 'turtle' ? shell(paint, s, v, s > 0.2 && s < 0.82 && d < 0.94)
+      : spec.species === 'manta_ray' ? mantle(paint, s, v)
+        : [spot ? 'o' : shade(shark && s < 0.1 ? d * 0.55 : d), paint(spot ? 'a' : ' ', s, v)]; // a shark's head stays solid
+    put(p, ch, ink);
   }
   // on a shark the dark ridge of the tall dorsal
   if (shark) for (let s = 0.3; s <= 0.52; s += 0.012) put(point(s, 0), '#', mix(paint('f', s, 0), '#1c2b3a', 0.55));
   if (spec.genome?.crest) put(point(0.19, 0), spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
   if (spec.genome?.tail) put(point(1.12, 0), spec.genome.tail, paint('f', 1, 0));
 
-  const cells = [...map.values()];
-  const left = Math.min(...cells.map(c => c[0])), top = Math.min(...cells.map(c => c[1])), span = [];
-  let width = 0, height = 0;
-  for (const c of cells) {
-    c[0] -= left;
-    c[1] -= top;
-    const row = (span[c[1]] ||= [c[0], c[0]]);
-    row[0] = Math.min(row[0], c[0]);
-    row[1] = Math.max(row[1], c[0]);
-    width = Math.max(width, c[0] + 1);
-    height = Math.max(height, c[1] + 1);
-  }
-  return {cells, span, width, height, left, top};
+  return framed([...map.values()]);
 }
 
 // ── from the side: the same shading on a profile, no outlines ──
@@ -346,13 +401,23 @@ const SIDE = {
     body: [[0, 0.02, 0.02], [0.08, 0.055, 0.05], [0.3, 0.085, 0.075], [0.52, 0.06, 0.05], [0.68, 0.018, 0.018], [0.74, 0.007, 0.007], [1.15, 0.005, 0.005]],
     fins: [[[0.18, -0.04], [0.48, -0.4], [0.52, -0.02]], [[0.2, 0.04], [0.5, 0.28], [0.54, 0.02]], [[0, 0], [-0.07, 0.07], [0.05, 0.02]]]},
 };
+Object.assign(SIDE, {
+  // swimming frog: eye raised on top, hind legs trailing; the young ones carry a finned tail
+  frog: {eye: [0.1, -0.11],
+    body: [[0, 0.03, 0.03], [0.08, 0.1, 0.07], [0.2, 0.11, 0.1], [0.4, 0.15, 0.13], [0.6, 0.1, 0.1], [0.68, 0.03, 0.03]],
+    fins: [[[0.52, 0], [0.8, 0.2], [0.66, 0.12]], [[0.74, 0.14], [1.08, 0.06], [0.82, 0.21]], [[1, 0.06], [1.2, 0.14], [1.14, -0.02]], [[0.22, 0.07], [0.4, 0.24], [0.32, 0.08]]],
+    at: {1: {body: [[0, 0.05, 0.05], [0.12, 0.16, 0.14], [0.35, 0.14, 0.13], [0.5, 0.05, 0.05], [0.95, 0.02, 0.02]], fins: [[[0.45, -0.05], [1.05, -0.12], [1, 0]], [[0.45, 0.05], [1.05, 0.12], [1, 0]]]},
+      2: {body: [[0, 0.04, 0.04], [0.1, 0.13, 0.1], [0.4, 0.15, 0.13], [0.62, 0.06, 0.06], [0.95, 0.02, 0.02]], fins: [[[0.6, -0.03], [1.05, -0.1], [1, 0]], [[0.5, 0.08], [0.74, 0.24], [0.64, 0.12]], [[0.22, 0.08], [0.36, 0.22], [0.3, 0.09]]]}}},
+  jellyfish: {},
+});
 const DEEP = 1.5;
 const sideAt = (species, stage) => !!SIDE[species] && overAt(species, stage);
 
 // `beat` is the tail's swing, -1..1; `squeeze` foreshortens it in a turn
 // `stars` is the whale shark by night: a dim body, lit by its spots
 function profile(spec, stage, beat, face, squeeze, stars) {
-  const kind = SIDE[spec.species], paint = paintFor(spec, stage);
+  if (spec.species === 'jellyfish') return jelly(spec, stage, beat, false);
+  const kind = kindAt(SIDE, spec.species, stage), paint = paintFor(spec, stage);
   const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.15 : 1;
   const map = new Map();
   const put = (s, y, ch, ink, deep = DEEP) => {
@@ -368,7 +433,7 @@ function profile(spec, stage, beat, face, squeeze, stars) {
     for (let i = 0; i <= n; i++) for (let j = 0; j <= i; j++) {
       const u = i / n, v = i ? j / i : 0, s = a[0] + (b[0] + (c[0] - b[0]) * v - a[0]) * u, y = a[1] + (b[1] + (c[1] - b[1]) * v - a[1]) * u;
       const tip = spec.species === 'blacktip' && u > 0.78;
-      put(s, y, u < 0.55 ? '#' : u < 0.8 ? '%' : u < 0.93 ? '+' : ':', tip ? '#3a444e' : paint('f', clamp(s, 0, 1), b[1] < 0 ? -0.9 : 0.9), 1.1); // fins and tail keep nearer their own height
+      put(s, y, u < 0.55 ? '#' : u < 0.8 ? '%' : u < 0.93 ? '+' : ':', tip ? '#3a444e' : mix(paint('f', clamp(s, 0, 1), b[1] < 0 ? -0.9 : 0.9), '#ffffff', spec.species === 'manta_ray' ? 0.22 : 0), 1.1); // fins and tail keep nearer their own height
     }
   }
   const end = kind.body.at(-1)[0], steps = Math.ceil(len / 3);
@@ -383,16 +448,20 @@ function profile(spec, stage, beat, face, squeeze, stars) {
       const spot = spec.species === 'whale' && v < 0.25 && (Math.round(s * 44) + 2 * Math.round(v * 5)) % 5 === 0;
       // pale bars between the rows of spots
       const bar = spec.species === 'whale' && !spot && v < 0.1 && s > 0.14 && s < 0.74 && Math.round(s * 44) % 7 === 3;
-      const plate = spec.species === 'turtle' && s > 0.24 && s < 0.82 && v < 0.2 && ((Math.round(s * 16) % 4 === 0) || Math.abs(v + 0.4) < 0.08);
       if (spot) ink = paint('a', s, v);
       if (bar) ink = mix(ink, paint('a', s, v), 0.6);
-      if (plate) ink = paint('a', s, v);
-      if (stars) put(s, y, spot ? '*' : bar ? ':' : d > 0.72 ? ':' : '.', spot ? '#f4fbff' : mix(ink, back, d > 0.72 ? 0.2 : 0.55));
+      // the shell domes over the top; a manta shows its shoulder patch above
+      const plated = spec.species === 'turtle' && s > 0.22 && s < 0.84 && v < 0.3 ? shell(paint, s, v < 0 ? v : 0.85, true) : null;
+      const patch = spec.species === 'manta_ray' && s > 0.16 && s < 0.36 && v < -0.1 && v > -0.8;
+      if (patch) ink = paint('w', s, v);
+      else if (spec.species === 'manta_ray' && v < 0.35) ink = mix(ink, '#ffffff', 0.14);
+      if (plated) put(s, y, plated[0], plated[1]);
+      else if (stars) put(s, y, spot ? '*' : bar ? ':' : d > 0.72 ? ':' : '.', spot ? '#f4fbff' : mix(ink, back, d > 0.72 ? 0.2 : 0.55));
       else put(s, y, spot ? 'o' : bar ? '|' : shade(d * 0.68), ink);
     }
   }
   // gill slits, then the eye
-  if (spec.species !== 'koi' && spec.species !== 'turtle') for (const s of [0.2, 0.23, 0.26]) for (let y = -0.015; y <= 0.035; y += 4 / len) put(s, y, ':', mix(paint(' ', s, 0), back, 0.5));
+  if (!['koi', 'turtle', 'frog'].includes(spec.species)) for (const s of [0.2, 0.23, 0.26]) for (let y = -0.015; y <= 0.035; y += 4 / len) put(s, y, ':', mix(paint(' ', s, 0), back, 0.5));
   const row = ROW / len / DEEP; // one line of text, in the outline's units
   if (spec.species === 'white') {
     // the open grin: two rows of teeth with dark gum between them
@@ -408,19 +477,7 @@ function profile(spec, stage, beat, face, squeeze, stars) {
   if (spec.genome?.crest) put(0.2, -edge(0.2, 1) - ROW / len / DEEP, spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
   if (spec.genome?.tail) put(1.1, 0, spec.genome.tail, paint('f', 1, 0));
 
-  const cells = [...map.values()];
-  const left = Math.min(...cells.map(c => c[0])), top = Math.min(...cells.map(c => c[1])), span = [];
-  let width = 0, height = 0;
-  for (const c of cells) {
-    c[0] -= left;
-    c[1] -= top;
-    const row = (span[c[1]] ||= [c[0], c[0]]);
-    row[0] = Math.min(row[0], c[0]);
-    row[1] = Math.max(row[1], c[0]);
-    width = Math.max(width, c[0] + 1);
-    height = Math.max(height, c[1] + 1);
-  }
-  return {cells, span, width, height};
+  return framed([...map.values()]);
 }
 
 // ── one frame of one creature, as coloured cells ──
@@ -438,10 +495,11 @@ const baked = new Map();
 function bake(spec, stage, frame, face) {
   const art = looksFor(spec.species, stage).includes(look(spec.id)) ? look(spec.id) : 'line';
   if (art === 'shade' || art === 'stars') {
-    const key = [art, spec.id, stage, frame, face, spec.variety, spec.skin, spec.fit, JSON.stringify(spec.genome)].join('|');
+    const up = spec.species === 'jellyfish' && tank?.pond; // seen from above it is a disc
+    const key = [art, up, spec.id, stage, frame, face, spec.variety, spec.skin, spec.fit, JSON.stringify(spec.genome)].join('|');
     if (!baked.has(key)) {
       if (baked.size > 600) baked.clear();
-      baked.set(key, profile(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, face, {t0: 0.72, t1: 0.5}[frame] ?? 1, art === 'stars'));
+      baked.set(key, up ? jelly(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, true) : profile(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, face, {t0: 0.72, t1: 0.5}[frame] ?? 1, art === 'stars'));
     }
     return baked.get(key);
   }
@@ -835,7 +893,8 @@ function temperament(t, f) {
   return {goal: {x: W * (leg % 2 ? 0.86 : 0.14), y: H * (0.25 + 0.4 * part(seed + leg * 0.37))}, pace: 1.6, doing: 'cross'};
 }
 
-const isOver = (t, f) => overAt(f.spec.species, f.stage) && (t.pond || look(f.spec.id) === 'over');
+// a jelly drifts the same either way: it has no spine to follow
+const isOver = (t, f) => f.spec.species !== 'jellyfish' && overAt(f.spec.species, f.stage) && (t.pond || look(f.spec.id) === 'over');
 
 // seen from above: always moving forward, turning in wide arcs, the body following the head
 function glide(t, f, dt) {

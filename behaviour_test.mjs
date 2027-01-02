@@ -296,6 +296,10 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   api.above(false);
   check("from the side, sharks, koi, turtles and mantas are shaded", ["hammerhead", "koi", "turtle", "manta_ray"].every(s => api.looks(s, 2)[0] === "shade") && api.look("c1") === "shade");
   const sizes = [["hammerhead", 3], ["koi", 4], ["turtle", 3], ["manta_ray", 2], ["whale", 0]].map(([species, stage]) => bake({ id: "s" + species, species, stage }, stage, "s1", 1));
+  const swimming = [["koi", 1], ["turtle", 1], ["manta_ray", 1], ["frog", 1], ["frog", 2], ["frog", 3], ["jellyfish", 2], ["jellyfish", 3]];
+  check("every swimming stage offers Shaded and Overhead", swimming.every(([species, stage]) => ["shade", "over"].every(a => api.looks(species, stage).includes(a))));
+  const drawn = swimming.flatMap(([species, stage]) => ["shade", "over"].map(art => { api.look("t" + species, art); return bake({ id: "t" + species, species, stage }, stage, "s1", 1); }));
+  check("and each of them draws", drawn.every(a => a.width >= 2 && a.cells.length >= 6));
   check("every shaded side drawing has a body", sizes.every(a => a.width > 5 && a.height > 2 && a.cells.length > 20));
 }
 // the residents are the viewer's to choose
