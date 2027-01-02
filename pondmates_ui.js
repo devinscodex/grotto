@@ -88,14 +88,14 @@ const release = c => {
   send('release', {id: c.id});
 };
 // this one creature's art, stepped through whatever its kind has at this stage
-const ARTS = {line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic'};
+const ARTS = {shade: 'Shaded', line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic'};
 const swaps = c => host.pond.draws(c.species) && host.pond.looks(c.species, c.level).length > 1;
 // below a young adult the Realistic drawing cannot be read, so the line one shows: say so
 const artName = c => `Art: ${ARTS[host.pond.look(c.id)]}${host.pond.look(c.id) === 'real' && c.level < 2 ? ' (line until grown)' : ''}`;
 // a resident's choice stays in this browser; your own creature's is kept with its record
 const keepArt = (c, art) => host.call('art', {id: c.id, art}).then(d => { data = d; }, complain);
 const nextArt = c => {
-  const all = host.pond.looks(c.species, c.level), art = all[(all.indexOf(host.pond.look(c.id)) + 1) % all.length];
+  const all = host.pond.looks(c.species, c.level), art = all[(Math.max(0, all.indexOf(host.pond.look(c.id))) + 1) % all.length];
   host.pond.look(c.id, art);
   c.art = art;
   if (!c.nobody) keepArt(c, art);
@@ -238,7 +238,6 @@ function record(c) {
       ...(inWater(c) ? [showMe(c.id), btn('Watch', () => { reveal(false); study(c); })] : []),
       ...(swaps(c) ? [btn(artName(c), () => swapArt(c))] : []),
       btn('Nickname', () => nickname(c)),
-      btn(c.resting ? 'Let it swim' : 'Rest', () => rest(c)),
       btn('Set free', () => release(c))));
   card.dataset.id = c.id;
   return card;
@@ -443,8 +442,8 @@ function study(c) {
 function version(bar) {
   const mine = host.pond?.version?.();
   if (!mine) return;
-  bar.append(make('span', {className: 'pm-chip pm-version', textContent: `Grotto ${mine}`}));
-  host.pond.latest?.().then(theirs => { if (theirs && theirs !== mine) bar.append(btn(`Grotto ${theirs} is ready: reload`, () => location.reload())); }, () => {});
+  bar.append(make('span', {className: 'pm-chip pm-version', textContent: `${host.name ?? 'Grotto'} ${mine}`}));
+  host.pond.latest?.().then(theirs => { if (theirs && theirs !== mine) bar.append(btn(`${host.name ?? 'Grotto'} ${theirs} is ready: reload`, () => location.reload())); }, () => {});
 }
 
 function listen() {
@@ -467,11 +466,61 @@ function listen() {
 const moon = (now = Date.now()) => ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'][
   Math.round((now - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530589 * 8) % 8];
 
-// how the water is shown: view, size, a drawing of one's own
+// one labelled row of choices; the one in force is pressed
+const choose = (label, options, at, set) => make('div', {className: 'pm-row', role: 'group', ariaLabel: label}, make('span', {textContent: label}), make('div', {className: 'pm-opts'},
+  ...options.map(([value, text, title]) => {
+    const b = Object.assign(btn('', () => { set(value); draw(); }), {ariaPressed: String(value === at), title: title || ''});
+    b.replaceChildren(text);
+    return b;
+  })));
+
+// the places to visit: [key, name, how to show it]. A new biome is one more line here
+const biomes = pond => [
+  ['ocean', 'Ocean', () => pond.water('ocean')],
+  ['pond', 'Lily pond', () => { pond.water('pond'); pond.above(true); }], // seen from above only
+];
+function biomeRow(pond) {
+  const all = biomes(pond), at = pond.above?.() && pond.water() === 'pond' ? 'pond' : 'ocean';
+  return choose('Biome', all.map(([key, name]) => [key, name]), at, key => all.find(b => b[0] === key)[2]());
+}
+
+// the tank's controls, first thing in the panel: what you are looking at, then how it looks
 function settings() {
+  const pond = host.pond, up = pond.above?.();
   const said = make('span', {className: 'sx-note', role: 'status', textContent: moon()});
   const tell = text => { said.textContent = [text, moon()].filter(Boolean).join(' · '); };
-  return make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'View'}, ...viewSwitch(), ...depthSwitch(), ...sizes(), soundSwitch(), ...sharkArt(tell), said);
+  const rows = [
+    ...(pond.water ? [biomeRow(pond)] : []),
+    // from the side there is only the sea, so leaving the view from above leaves the lily pond
+    ...(pond.above ? [choose('View', [[false, 'Side'], [true, 'Above']], up, on => { if (!on) pond.water?.('ocean'); pond.above(on); })] : []),
+    ...(!up && pond.depth ? [choose('Depth', Object.entries(DEPTHS).map(([k, [name, metres]]) => [k, name, metres]), pond.depth(), pond.depth)] : []),
+    ...(pond.plankton ? [choose('Plankton', [[0, 'None'], [1, 'Few'], [2, 'Some'], [3, 'Lots']], pond.plankton(), pond.plankton)] : []),
+    ...sizes(),
+    choose('Sound', [[false, 'Off'], [true, 'Water']], !!localStorage.getItem('grotto-sound'), sound),
+  ];
+  const art = sharkArt(tell);
+  return make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'Tank controls'}, ...rows,
+    ...(art.length ? [make('details', {}, make('summary', {textContent: 'Your own shark drawing'}), make('div', {className: 'pm-actions'}, ...art))] : []), said);
+}
+
+// how it looks (age, size, colour) and whether it swims. Looks are only what is drawn: the hash and record stand
+function stateRows(id, species, level, c) {
+  const stages = data.dex[species]?.stages;
+  if (!host.pond.dress || !stages) return [];
+  const now = host.pond.dress(id), set = key => value => host.pond.dress(id, key, value), own = [null, 'Own'];
+  const named = name => name[0].toUpperCase() + name.slice(1);
+  const colours = host.pond.colours(species).map(([value, name, ink]) => {
+    if (!ink) return [value, named(name)];
+    const dot = make('i', {className: 'pm-swatch'});
+    dot.style.background = ink;
+    return [value, make('span', {}, dot, named(name))];
+  });
+  return [make('div', {className: 'pm-state'},
+    choose('Age', [own, ...stages.map((s, i) => [i, s.name])], now.stage ?? null, set('stage')),
+    choose('Size', [own, [-1, 'Small'], [0, 'Medium'], [1, 'Large'], [2, 'Huge']], now.size ?? null, set('size')),
+    ...(colours.length ? [choose('Colour', [own, ...colours], now.colour ?? null, set('colour'))] : []),
+    ...(c ? [choose('State', [[false, 'Swimming'], [true, 'Resting', 'Out of the water but still yours']], !!c.resting, v => { if (v !== !!c.resting) rest(c); })] : []),
+    make('small', {className: 'sx-note', textContent: 'Age, size and colour change only how it is drawn. Own is what its hash and growth gave it.'}))];
 }
 
 // water sound, made in the browser: soft filtered noise that swells, with a bubble now and then. Off until asked
@@ -526,30 +575,15 @@ document.addEventListener?.('visibilitychange', () => audio?.[document.hidden ? 
 // left on last time: start again at the first click
 if (localStorage.getItem('grotto-sound')) document.addEventListener?.('click', () => { if (localStorage.getItem('grotto-sound')) sound(true); }, {once: true});
 
-function soundSwitch() {
-  const on = !!localStorage.getItem('grotto-sound');
-  return btn(on ? 'Sound off' : 'Water sound', () => { sound(!on); draw(); });
-}
-
-// the whole tank from the side, or the pond from above
-function viewSwitch() {
-  if (!host.pond.above) return [];
-  return [btn(host.pond.above() ? 'Side view' : 'Pond from above', () => { host.pond.above(!host.pond.above()); draw(); })];
-}
-
 // the ocean's layers, from the side: light goes as you go down
 const DEPTHS = {sunlit: ['Sunlit', '0 to 200 m'], twilight: ['Twilight', '200 to 1,000 m'], midnight: ['Midnight', '1,000 to 4,000 m']};
-function depthSwitch() {
-  if (!host.pond.depth || host.pond.above?.()) return [];
-  const all = Object.keys(DEPTHS), at = host.pond.depth(), [name, metres] = DEPTHS[at];
-  return [Object.assign(btn(`Depth: ${name}`, () => { host.pond.depth(all[(all.indexOf(at) + 1) % all.length]); draw(); }), {title: `${name} zone, ${metres}`})];
-}
 
 // how large the creatures are drawn
 function sizes() {
   if (!host.pond.zoom) return [];
   const step = (label, title, by) => Object.assign(btn(label, () => host.pond.zoom(host.pond.zoom() * by)), {title});
-  return [step('Smaller', 'Draw everything smaller', 1 / 1.2), step('Bigger', 'Draw everything bigger', 1.2)];
+  return [make('div', {className: 'pm-row', role: 'group', ariaLabel: 'Size'}, make('span', {textContent: 'Size'}),
+    make('div', {className: 'pm-opts'}, step('Smaller', 'Draw everything smaller', 1 / 1.2), step('Bigger', 'Draw everything bigger', 1.2)))];
 }
 
 // a drawing of one's own for the sharks, kept in this browser
@@ -573,14 +607,14 @@ const showMe = id => btn('Show me', () => {
 // one card, for yours and for a resident
 function card(c, r) {
   const back = btn('‹ Back', () => openCard(''), 'sx-btn pm-back');
-  if (c) return [back, record(c)];
+  if (c) return [back, ...stateRows(c.id, c.species, c.level, c), record(c)];
   if (r.wild) { // a kind with no dex page: a name, one sourced fact
     const [name, fact, href] = WILD[r.wild];
     return [back, make('div', {className: 'pm-card'}, make('strong', {textContent: name}), make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}),
       make('p', {textContent: fact}), make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'}), make('div', {className: 'pm-actions'}, showMe(r.id)))];
   }
   const kind = data.dex[r.species];
-  return [back, make('div', {className: 'pm-card'}, make('strong', {textContent: kind.label}), make('em', {textContent: kind.latin}),
+  return [back, ...stateRows(r.id, r.species, r.level), make('div', {className: 'pm-card'}, make('strong', {textContent: kind.label}), make('em', {textContent: kind.latin}),
     make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}), facts(kind),
     make('div', {className: 'pm-actions'}, showMe(r.id), btn('Field guide', () => guide(r.species)),
       ...(swaps(r) ? [btn(artName(r), () => swapArt(r))] : [])))];
@@ -599,21 +633,21 @@ function tiles() {
     return canvas;
   };
   const yours = data.creatures.map(c => tile(likeness(c), called(c), c.resting ? 'resting' : c.stage, () => openCard(c.id)));
-  const empty = Array.from({length: data.most - yours.length}, () => tile(make('span', {className: 'pm-plus', textContent: '+'}), 'Welcome', 'one', () => {
+  // one empty place stands for all of them
+  const empty = Array.from({length: Math.min(1, data.most - yours.length)}, () => tile(make('span', {className: 'pm-plus', textContent: '+'}), 'Welcome', 'one', () => {
     form.hidden = false;
     form.scrollIntoView({block: 'nearest'});
     species.focus();
   }));
   const others = (host.pond.residents?.() ?? []).map(r => tile(portrait({...r, genome: {size: 1}}), r.wild ? WILD[r.wild][0] : data.dex[r.species].label, 'resident', () => openCard(r.id)));
-  return [freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore', {}); })) : '',
+  return [settings(), freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore', {}); })) : '',
     make('h4', {textContent: `Yours · ${yours.length} of ${data.most}`}),
     make('div', {className: 'pm-tiles'}, ...yours, ...empty),
     form,
     make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
     make('h4', {textContent: 'Residents'}),
     make('div', {className: 'pm-tiles'}, ...others),
-    make('p', {className: 'sx-note', textContent: 'Small schooling fish, sucker fish and plankton live here too: click them in the water.'}),
-    settings()];
+    make('p', {className: 'sx-note', textContent: 'Small schooling fish, sucker fish and plankton live here too: click them in the water.'})];
 }
 
 function everyone() {
@@ -637,7 +671,7 @@ function draw() {
   shelf.scrollTop = scrolled;
   label();
 }
-const label = () => { toggle.textContent = `≡ Grotto ${host.pond.version?.() ?? ''}`.trim(); };
+const label = () => { toggle.textContent = `≡ ${host.name ?? 'Grotto'} ${host.pond.version?.() ?? ''}`.trim(); };
 
 // the button dims while nothing is happening, and never goes away
 let idle = 0;
@@ -667,7 +701,7 @@ function mount(element, options) {
     watch(learned);
     if (body.classList.contains('shelf')) draw();
     // choices made before they were kept with the creature go up once
-    for (const c of d.creatures) if (!c.art && host.pond.look(c.id) !== 'line') keepArt(c, host.pond.look(c.id));
+    for (const c of d.creatures) if (!c.art && host.pond.look(c.id) !== 'shade') keepArt(c, host.pond.look(c.id));
   }, e => { learned.textContent = 'Could not open your grotto: ' + e.message; });
 }
 
@@ -689,6 +723,12 @@ document.head.append(make('style', {textContent: `
 .pm-tile span:not(.pm-plus){max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem}
 .pm-tile small{opacity:.7}
 .pm-back{margin-bottom:8px}
+.pm-shelf .pm-care,.pm-shelf .pm-state{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:10px 0}
+.pm-row{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:start;gap:8px}
+.pm-row>span{line-height:36px;font-size:.8rem;opacity:.75}
+.pm-opts{display:flex;flex-wrap:wrap;gap:4px}
+.pm-opts button{flex:1 0 auto;min-height:36px;padding:4px 9px}
+.pm-row button[aria-pressed=true]{border-color:var(--moss-solid);background:color-mix(in srgb,var(--moss-solid) 28%,transparent)}
 .pm-habits{font-size:.85rem}
 .pm-habits h5,.pm-entry-field h5{margin:10px 0 4px;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--moss-solid)}
 .pm-entry-field code{display:block;overflow-wrap:anywhere;font-size:.72rem;margin:4px 0}
@@ -696,7 +736,6 @@ document.head.append(make('style', {textContent: `
 .pm-entry-field small{opacity:.65}
 .pm-swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px 0 0;vertical-align:-1px}
 .pm-view pre{margin:0;font:12px/1.15 ui-monospace,Menlo,Consolas,monospace}
-.pm-care{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:14px 0}
 .pm-tabs>.pm-version{margin-left:4px;align-self:center;font-weight:600;font-size:.95rem;padding:3px 12px}
 .pm-notes{margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--card) 25%,transparent)}
 .pm-notes dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0}

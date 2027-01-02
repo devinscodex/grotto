@@ -215,8 +215,8 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   const line = pair.map(chars);
   api.look("a", "classic");
   check("Classic is drawn in # * and @ only", /^[#*@ ]+$/.test(chars(pair[0])));
-  check("the other creature keeps its line art", chars(pair[1]) === line[1]);
-  api.look("a", "line");
+  check("the other creature keeps its own art", chars(pair[1]) === line[1]);
+  api.look("a", "shade");
   check("switching back restores it", chars(pair[0]) === line[0]);
   const sharks = ["s1", "s2"].map(id => ({ id, species: "hammerhead", stage: 3 }));
   const shark = spec => bake(spec, 3, "s1", 1).cells.map(c => c[2]).join("");
@@ -279,6 +279,24 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   let school = false;
   for (let y = 4; y < H; y += 10) for (let x = 4; x < W; x += 10) school ||= world.api.at(x, y) === "wild:school";
   check("no small school from above", !school);
+}
+// what the viewer chooses: the water under the view from above, the drift, and how a creature is drawn
+{
+  const world = pond(9), { api } = world;
+  localStorage.setItem("grotto-pond", "{}");
+  api.populate([{ id: "c1", species: "hammerhead", stage: 0 }]);
+  check("from above is open ocean until the pond is picked", api.water() === "ocean" && api.water("pond") === "pond");
+  const drift = n => { api.plankton(n); return swimmers().length && api.plankton(); };
+  check("the drift can be turned off and up", drift(0) === 0 && drift(3) === 3);
+  const mine = () => swimmers().find(f => f.spec.id === "c1");
+  api.dress("c1", "stage", 3); api.dress("c1", "size", 2); api.dress("c1", "colour", "albino");
+  check("age, size and colour can be chosen", mine().stage === 3 && mine().spec.fit === 2 && mine().spec.variety === "albino");
+  api.dress("c1", "stage", null); api.dress("c1", "size", null); api.dress("c1", "colour", null);
+  check("and given back", mine().stage === 0 && mine().spec.fit === undefined && !localStorage.getItem("grotto-dress").includes("c1"));
+  api.above(false);
+  check("from the side, sharks, koi, turtles and mantas are shaded", ["hammerhead", "koi", "turtle", "manta_ray"].every(s => api.looks(s, 2)[0] === "shade") && api.look("c1") === "shade");
+  const sizes = [["hammerhead", 3], ["koi", 4], ["turtle", 3], ["manta_ray", 2], ["whale", 0]].map(([species, stage]) => bake({ id: "s" + species, species, stage }, stage, "s1", 1));
+  check("every shaded side drawing has a body", sizes.every(a => a.width > 5 && a.height > 2 && a.cells.length > 20));
 }
 // visitors: every one of them gets a turn, and none appears or turns in plain view
 for (const [layer, expect] of [["sunlit", 14], ["twilight", 5]]) {

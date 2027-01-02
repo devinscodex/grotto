@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.13'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.14'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -154,12 +154,13 @@ function paintFor(spec, stage) {
     return (code, s, v) => (code === 'e' ? eye : code === 'f' ? fin : code === 'w' ? belly : code === 'a' ? mark : marked(s, v) ? mark : body);
   }
   if (species in ROOTED) return () => ROOTED[species];
-  const [body, belly, fin, accent] = pickBy(spec, SKINS[species]);
+  const [body, belly, fin, accent] = SKINS[species][spec.skin] ?? pickBy(spec, SKINS[species]);
   return code => ({e: '#fff2b0', f: fin, w: belly, a: accent})[code] ?? body;
 }
 
 // the size gene of a grown creature: -1 small, 0, 1 big, 2 biggest
 function sizeStep(spec, stage) {
+  if (spec.fit !== undefined && !(spec.species in ROOTED)) return spec.fit;
   const size = spec.genome?.size ?? 1;
   if (spec.species in ROOTED || stage !== stagesOf(spec.species) - 1) return 0;
   return size < 0.9 ? -1 : size > 1.5 ? 2 : size > 1.2 ? 1 : 0;
@@ -170,7 +171,7 @@ function drawingFor(species, stage, step) {
   // any shark is larger than any koi: grown koi use the drawing one stage down, pups the juvenile's
   if (species === 'koi' && stage >= 3) return ['koi.3', step];
   if (species === 'hammerhead' && stage <= 1) return ['hammerhead.1', 1];
-  if (step < 0 && (species === 'koi' || species === 'hammerhead')) return [`${species}.${stage - 1}`, 0];
+  if (step < 0 && stage >= 2 && (species === 'koi' || species === 'hammerhead')) return [`${species}.${stage - 1}`, 0];
   if (step > 0 && sheet[`${species}+.${stage}`]) return [`${species}+.${stage}`, step - 1];
   return [`${species}.${stage}`, step]; // the rest, and any step left over, by repeating or dropping columns
 }
@@ -182,26 +183,26 @@ const choices = () => (chosen ||= JSON.parse(localStorage.getItem(LOOK) || '{}')
 function look(id, name) {
   if (name !== undefined) {
     const all = choices();
-    if (name === 'line') delete all[id]; else all[id] = name;
+    if (name === 'shade') delete all[id]; else all[id] = name;
     localStorage.setItem(LOOK, JSON.stringify(all));
     baked.clear();
     build();
   }
   const saved = choices()[id];
-  return saved === 1 ? 'classic' : saved ?? 'line';
+  return saved === 1 ? 'classic' : saved ?? 'shade';
 }
 // a creature that brings its own choice (a host that keeps it for you) wins over this browser's
 function learn(spec) {
   if (!spec.art || spec.art === look(spec.id)) return;
   const all = choices();
-  if (spec.art === 'line') delete all[spec.id]; else all[spec.id] = spec.art;
+  if (spec.art === 'shade') delete all[spec.id]; else all[spec.id] = spec.art;
   localStorage.setItem(LOOK, JSON.stringify(all));
   baked.clear();
 }
 // Realistic frames: below a young adult the cells are too few to read, so those wear the line drawing
 const realOf = (species, stage) => REAL.art[`${species}.${stage}`];
 // the arts a species has at a life stage
-const looksFor = (species, stage) => ['line', ...(sheet[`${species}~.${stage}`] ? ['classic'] : []), ...(overAt(species, stage) ? ['over'] : []), ...(species === 'hammerhead' ? ['real'] : [])];
+const looksFor = (species, stage) => [...(sideAt(species, stage) ? ['shade'] : []), 'line', ...(sheet[`${species}~.${stage}`] ? ['classic'] : []), ...(overAt(species, stage) ? ['over'] : []), ...(species === 'hammerhead' ? ['real'] : [])];
 
 // a Classic drawing has one pose: its tail end a row up or down makes the beat
 function wag(rows, lift) {
@@ -222,6 +223,10 @@ const OVER = {
   blacktip: {len: [170], sway: 0.08, head: 0.02, fin: 0.16, half: [[0, 0.02], [0.12, 0.08], [0.35, 0.1], [0.6, 0.06], [0.9, 0.015], [1, 0.012]]},
   white: {len: [330], sway: 0.06, head: 0.015, fin: 0.19, half: [[0, 0.02], [0.1, 0.09], [0.32, 0.13], [0.6, 0.08], [0.9, 0.018], [1, 0.014]]},
   whale: {len: [480], sway: 0.05, head: 0.008, fin: 0.17, half: [[0, 0.075], [0.08, 0.11], [0.3, 0.13], [0.6, 0.075], [0.9, 0.018], [1, 0.012]]},
+  turtle: {len: [0, 38, 70, 125], sway: 0.012, head: 0, fin: 0.42, rear: 0.2, tail: 'none',
+    half: [[0, 0.03], [0.05, 0.07], [0.14, 0.05], [0.2, 0.15], [0.36, 0.28], [0.56, 0.29], [0.72, 0.19], [0.84, 0.05], [0.94, 0.012], [1, 0.008]]},
+  manta_ray: {len: [0, 100, 220], sway: 0.012, head: 0, fin: 0, tail: 'none',
+    half: [[0, 0.1], [0.12, 0.13], [0.3, 0.4], [0.42, 0.62], [0.5, 0.34], [0.64, 0.07], [0.72, 0.014], [1.2, 0.006]]},
 };
 const overAt = (species, stage) => !!OVER[species]?.len[stage];
 function halfWidth(half, s) {
@@ -239,7 +244,7 @@ const shade = d => RAMP[Math.min(RAMP.length - 1, Math.floor(clamp(d, 0, 1) ** 1
 
 // cells for one fish along `spine` (px, head first); no backgrounds, the shading draws the shape
 function overhead(spec, stage, spine, phase, cw) {
-  const kind = OVER[spec.species], paint = paintFor(spec, stage), shark = spec.species !== 'koi';
+  const kind = OVER[spec.species], paint = paintFor(spec, stage), shark = !['koi', 'turtle', 'manta_ray'].includes(spec.species);
   const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.3 : 1;
   // a point on the body: s along it, v across (-1..1 is inside), with the beat of the tail added
   const point = (s, v) => {
@@ -262,8 +267,9 @@ function overhead(spec, stage, spine, phase, cw) {
       put([a[0] + (b[0] + (c[0] - b[0]) * v - a[0]) * u, a[1] + (b[1] + (c[1] - b[1]) * v - a[1]) * u], u < 0.5 ? '=' : u < 0.8 ? ':' : '.', ink);
     }
   };
-  // fins first, so the body covers their roots: two pectorals that flick
-  for (const side of [-1, 1]) {
+  // fins first, so the body covers their roots: two pectorals that flick, and a turtle's hind pair
+  if (kind.rear) for (const side of [-1, 1]) web(point(0.68, side), point(0.9, side * 7), point(0.78, side), paint('f', 0.8, side));
+  if (kind.fin) for (const side of [-1, 1]) {
     const root = point(0.24, side), back = point(0.34, side), out = point(0.24, side * 2), aft = point(0.45, side);
     const reach = Math.hypot(out[0] - root[0], out[1] - root[1]) || 1, lean = 0.55 + 0.25 * Math.sin(phase * 1.7 + side);
     const span = len * kind.fin;
@@ -273,7 +279,7 @@ function overhead(spec, stage, spine, phase, cw) {
   }
   // the tail: a shark's two long lobes, a koi's soft fan
   if (shark) for (const v of [-1, 1]) web(point(0.9, 0), point(1.08, v * 7), point(0.98, 0), paint('f', 0.9, 0));
-  else for (const v of [-1, 1]) web(point(0.9, 0), point(1.14, v * 1.3), point(1.02, 0), paint('f', 1, 0));
+  else if (!kind.tail) for (const v of [-1, 1]) web(point(0.9, 0), point(1.14, v * 1.3), point(1.02, 0), paint('f', 1, 0));
   // the body, each cell shaded by its distance from the spine
   const body = new Map();
   const steps = Math.ceil(len / 3);
@@ -286,7 +292,8 @@ function overhead(spec, stage, spine, phase, cw) {
   }
   for (const [d, p, s, v] of body.values()) {
     const spot = spec.species === 'whale' && d < 0.8 && (Math.round(s * 40) + 2 * Math.round(v * 5)) % 5 === 0;
-    put(p, spot ? 'o' : shade(shark && s < 0.1 ? d * 0.55 : d), paint(spot ? 'a' : ' ', s, v)); // a shark's head stays solid
+    const plate = spec.species === 'turtle' && s > 0.22 && s < 0.82 && d < 0.85 && (Math.round(s * 18) % 4 === 0 || Math.abs(d - 0.45) < 0.08);
+    put(p, spot ? 'o' : shade(shark && s < 0.1 ? d * 0.55 : d), paint(spot || plate ? 'a' : ' ', s, v)); // a shark's head stays solid
   }
   // on a shark the dark ridge of the tall dorsal
   if (shark) for (let s = 0.3; s <= 0.52; s += 0.012) put(point(s, 0), '#', mix(paint('f', s, 0), '#1c2b3a', 0.55));
@@ -308,6 +315,98 @@ function overhead(spec, stage, spine, phase, cw) {
   return {cells, span, width, height, left, top};
 }
 
+// ── from the side: the same shading on a profile, no outlines ──
+// outline: [s along the body from the snout, height above the midline, depth below], shares of the length
+// fins: three corners [s, y] (y down) and how they are inked: d dark, f fin
+const SIDE = {
+  koi: {eye: [0.1, -0.025],
+    body: [[0, 0.015, 0.015], [0.08, 0.09, 0.075], [0.28, 0.15, 0.12], [0.5, 0.13, 0.11], [0.72, 0.06, 0.055], [0.84, 0.028, 0.028]],
+    fins: [[[0.3, -0.13], [0.52, -0.22], [0.62, -0.08]], [[0.27, 0.07], [0.43, 0.2], [0.37, 0.07]], [[0.62, 0.08], [0.72, 0.15], [0.74, 0.05]],
+      [[0.8, 0], [1.06, -0.15], [0.96, 0]], [[0.8, 0], [1.06, 0.15], [0.96, 0]]]},
+  hammerhead: {eye: [0.015, -0.005],
+    body: [[0, 0.022, 0.012], [0.07, 0.03, 0.02], [0.1, 0.045, 0.04], [0.28, 0.09, 0.07], [0.48, 0.08, 0.06], [0.72, 0.038, 0.03], [0.88, 0.016, 0.014]],
+    fins: [[[0.27, -0.08], [0.34, -0.25], [0.45, -0.07]], [[0.25, 0.05], [0.44, 0.17], [0.36, 0.05]], [[0.68, -0.035], [0.74, -0.08], [0.77, -0.03]],
+      [[0.86, -0.012], [1.07, -0.18], [0.94, 0.005]], [[0.86, 0.01], [0.99, 0.085], [0.94, 0]]]},
+  blacktip: {eye: [0.06, -0.012],
+    body: [[0, 0.008, 0.008], [0.09, 0.05, 0.042], [0.3, 0.092, 0.072], [0.52, 0.076, 0.058], [0.74, 0.036, 0.028], [0.88, 0.016, 0.014]],
+    fins: [[[0.3, -0.08], [0.42, -0.23], [0.47, -0.07]], [[0.27, 0.05], [0.46, 0.17], [0.38, 0.05]], [[0.68, -0.035], [0.74, -0.075], [0.77, -0.03]],
+      [[0.86, -0.012], [1.06, -0.16], [0.94, 0.005]], [[0.86, 0.01], [0.99, 0.08], [0.94, 0]]]},
+  white: {eye: [0.07, -0.018],
+    body: [[0, 0.012, 0.012], [0.08, 0.06, 0.055], [0.3, 0.125, 0.115], [0.55, 0.095, 0.085], [0.76, 0.04, 0.035], [0.88, 0.018, 0.016]],
+    fins: [[[0.31, -0.11], [0.43, -0.27], [0.49, -0.1]], [[0.28, 0.08], [0.48, 0.24], [0.4, 0.09]], [[0.7, -0.04], [0.76, -0.08], [0.79, -0.03]],
+      [[0.86, -0.012], [1.04, -0.16], [0.94, 0]], [[0.86, 0.012], [1.03, 0.15], [0.94, 0]]]},
+  whale: {eye: [0.035, 0.01],
+    body: [[0, 0.028, 0.03], [0.03, 0.062, 0.05], [0.2, 0.11, 0.09], [0.45, 0.105, 0.08], [0.7, 0.05, 0.04], [0.88, 0.017, 0.015]],
+    fins: [[[0.44, -0.1], [0.55, -0.2], [0.6, -0.08]], [[0.26, 0.07], [0.46, 0.2], [0.38, 0.07]], [[0.73, -0.035], [0.78, -0.07], [0.8, -0.03]],
+      [[0.86, -0.012], [1.07, -0.17], [0.95, 0]], [[0.86, 0.012], [1.01, 0.1], [0.95, 0]]]},
+  turtle: {eye: [0.035, -0.035],
+    body: [[0, 0.02, 0.015], [0.05, 0.065, 0.04], [0.15, 0.055, 0.035], [0.22, 0.09, 0.08], [0.38, 0.22, 0.11], [0.58, 0.23, 0.11], [0.76, 0.14, 0.08], [0.88, 0.035, 0.03], [0.94, 0.012, 0.012]],
+    fins: [[[0.3, 0.06], [0.56, 0.36], [0.46, 0.08]], [[0.72, 0.06], [0.93, 0.22], [0.84, 0.04]]]},
+  manta_ray: {eye: [0.08, -0.005],
+    body: [[0, 0.02, 0.02], [0.08, 0.055, 0.05], [0.3, 0.085, 0.075], [0.52, 0.06, 0.05], [0.68, 0.018, 0.018], [0.74, 0.007, 0.007], [1.15, 0.005, 0.005]],
+    fins: [[[0.18, -0.04], [0.48, -0.4], [0.52, -0.02]], [[0.2, 0.04], [0.5, 0.28], [0.54, 0.02]], [[0, 0], [-0.07, 0.07], [0.05, 0.02]]]},
+};
+const DEEP = 1.5;
+const sideAt = (species, stage) => !!SIDE[species] && overAt(species, stage);
+
+// `beat` is the tail's swing, -1..1; `squeeze` foreshortens it in a turn
+function profile(spec, stage, beat, face, squeeze) {
+  const kind = SIDE[spec.species], paint = paintFor(spec, stage);
+  const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.15 : 1;
+  const map = new Map();
+  const put = (s, y, ch, ink, deep = DEEP) => {
+    // drawn deeper than life: a character grid loses a slender fish
+    const px = (face > 0 ? 1 - s : s) * len * squeeze, py = (y * deep + 0.045 * beat * Math.max(0, s - 0.35) ** 2 * 2.5) * len;
+    const x = Math.floor(px / CW), row = Math.floor(py / ROW);
+    map.set(x + ',' + row, [x, row, ch, ink]);
+  };
+  const back = '#0b1c2c';
+  // fins first, so the body covers their roots
+  for (const [a, b, c] of kind.fins) {
+    const n = Math.ceil(Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - a[0], c[1] - a[1])) * len / 3) + 1;
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= i; j++) {
+      const u = i / n, v = i ? j / i : 0, s = a[0] + (b[0] + (c[0] - b[0]) * v - a[0]) * u, y = a[1] + (b[1] + (c[1] - b[1]) * v - a[1]) * u;
+      const tip = spec.species === 'blacktip' && u > 0.78;
+      put(s, y, u < 0.55 ? '#' : u < 0.8 ? '%' : u < 0.93 ? '+' : ':', tip ? '#3a444e' : paint('f', clamp(s, 0, 1), b[1] < 0 ? -0.9 : 0.9), 1.1); // fins and tail keep nearer their own height
+    }
+  }
+  const end = kind.body.at(-1)[0], steps = Math.ceil(len / 3);
+  const edge = (s, i) => halfWidth(kind.body.map(p => [p[0], p[i]]), s);
+  for (let k = 0; k <= steps; k++) {
+    const s = (end * k) / steps, up = edge(s, 1) * girth, down = edge(s, 2) * girth;
+    for (let y = -up; y <= down; y += 4 / len / DEEP) {
+      const v = y < 0 ? y / (up || 1) : y / (down || 1), d = Math.abs(v);
+      // countershaded: dark along the back, pale underneath
+      let ink = paint(v > 0.35 && spec.species !== 'koi' ? 'w' : ' ', clamp(s, 0, 1), v);
+      if (v < -0.4) ink = mix(ink, back, 0.12);
+      const spot = spec.species === 'whale' && v < 0.25 && (Math.round(s * 44) + 2 * Math.round(v * 5)) % 5 === 0;
+      const plate = spec.species === 'turtle' && s > 0.24 && s < 0.82 && v < 0.2 && ((Math.round(s * 16) % 4 === 0) || Math.abs(v + 0.4) < 0.08);
+      if (spot) ink = paint('a', s, v);
+      if (plate) ink = paint('a', s, v);
+      put(s, y, spot ? 'o' : shade(d * 0.68), ink);
+    }
+  }
+  // gill slits, then the eye
+  if (spec.species !== 'koi' && spec.species !== 'turtle') for (const s of [0.2, 0.23, 0.26]) for (let y = -0.015; y <= 0.035; y += 4 / len) put(s, y, ':', mix(paint(' ', s, 0), back, 0.5));
+  put(kind.eye[0], kind.eye[1], '@', paint('e', kind.eye[0], 0));
+  if (spec.genome?.crest) put(0.2, -edge(0.2, 1) - ROW / len / DEEP, spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
+  if (spec.genome?.tail) put(1.1, 0, spec.genome.tail, paint('f', 1, 0));
+
+  const cells = [...map.values()];
+  const left = Math.min(...cells.map(c => c[0])), top = Math.min(...cells.map(c => c[1])), span = [];
+  let width = 0, height = 0;
+  for (const c of cells) {
+    c[0] -= left;
+    c[1] -= top;
+    const row = (span[c[1]] ||= [c[0], c[0]]);
+    row[0] = Math.min(row[0], c[0]);
+    row[1] = Math.max(row[1], c[0]);
+    width = Math.max(width, c[0] + 1);
+    height = Math.max(height, c[1] + 1);
+  }
+  return {cells, span, width, height};
+}
+
 // ── one frame of one creature, as coloured cells ──
 const MIRROR = {'/': '\\', '\\': '/', '(': ')', ')': '(', '<': '>', '>': '<', '{': '}', '}': '{', '[': ']', ']': '[', '`': "'"};
 const EYE = /[@]/;
@@ -322,15 +421,23 @@ const baked = new Map();
 // cells: [column, row, char, colour]; a blank inside the outline hides what is behind it (colour null)
 function bake(spec, stage, frame, face) {
   const art = looksFor(spec.species, stage).includes(look(spec.id)) ? look(spec.id) : 'line';
+  if (art === 'shade') {
+    const key = ['shade', spec.id, stage, frame, face, spec.variety, spec.skin, spec.fit, JSON.stringify(spec.genome)].join('|');
+    if (!baked.has(key)) {
+      if (baked.size > 600) baked.clear();
+      baked.set(key, profile(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, face, {t0: 0.72, t1: 0.5}[frame] ?? 1));
+    }
+    return baked.get(key);
+  }
   if (art === 'over') {
-    const key = ['over', spec.id, stage, frame, face, spec.variety, JSON.stringify(spec.genome)].join('|');
+    const key = ['over', spec.id, stage, frame, face, spec.variety, spec.skin, spec.fit, JSON.stringify(spec.genome)].join('|');
     if (!baked.has(key)) baked.set(key, overhead(spec, stage, straightSpine(0, 0, face > 0 ? 0 : Math.PI, overLength(spec, stage)), {s0: 1, s2: -1}[frame] ?? 0, CW));
     return baked.get(key);
   }
   const classic = art === 'classic';
   const real = art === 'real' && realOf(spec.species, stage);
   const step = sizeStep(spec, stage);
-  const key = [spec.id, spec.species, stage, frame, face, spec.variety, spec.genome?.shape, spec.genome?.tail, spec.genome?.crest, step, art].join('|');
+  const key = [spec.id, spec.species, stage, frame, face, spec.variety, spec.genome?.shape, spec.genome?.tail, spec.genome?.crest, step, art, spec.skin].join('|');
   let out = baked.get(key);
   if (out) return out;
   const custom = art === 'line' && stage > 0 && drawnFrames(spec.species);
@@ -433,7 +540,8 @@ function settings() {
 
 const WATER = {dark: ['#0f4f63', '#08304a', '#051a2a'], light: ['#e4f4f6', '#cbe6ec', '#b4d4dd'],
   twilight: ['#0a2c48', '#061a2e', '#030d19'], midnight: ['#050d18', '#03070f', '#010308'],
-  pondDark: ['#0d3b40', '#0a3038', '#07222c'], pondLight: ['#d9eee6', '#cbe4dc', '#bcd8d2']};
+  pondDark: ['#0d3b40', '#0a3038', '#07222c'], pondLight: ['#d9eee6', '#cbe4dc', '#bcd8d2'],
+  seaDark: ['#0b3a5e', '#072c4c', '#041c36'], seaLight: ['#d6ebf8', '#c3def1', '#aecfe8']};
 
 // colours on this theme's water; far: how deep in the haze, 0 near .. 1 gone
 function tinter(light, depth) {
@@ -580,12 +688,13 @@ function makeTank(width, height, cw, light) {
   const {off} = settings();
   const land = scenery(cols, rows, off.includes('Scenery'));
   // nobody's own creatures: a small cast, and a grown hammerhead that simply lives here
-  const list = custom?.filter(c => c.species in ROOTED || SPECIES.some(k => k.key === c.species))
+  const list = custom?.map(dressed).filter(c => c.species in ROOTED || SPECIES.some(k => k.key === c.species))
     ?? ['koi', 'koi', 'koi', 'jellyfish'].map((species, i) => ({id: 'pond' + i, species}));
-  const pond = !!settings().above; // seen from above, on a lily pond
+  const pond = !!settings().above; // seen from above
+  const lily = pond && settings().water === 'pond'; // open ocean unless the lily pond is picked
   // the residents are sharks, small to huge; 'resident' is the brown hammerhead
   const resident = width < 600 ? [] : [['resident', 'hammerhead', 2], ['blacktip', 'blacktip', 0], ['white', 'white', 0], ['whale', 'whale', 0]]
-    .map(([id, species, stage]) => ({id, species, stage, nobody: true}));
+    .map(([id, species, stage]) => dressed({id, species, stage, nobody: true}));
   const moving = [...resident, ...list.filter(c => !isStill(c))];
   const fish = moving.map((spec, i) => newSwimmer(spec, width, height, i, moving.length));
   // everyone keeps a depth of its own, spread top to bottom in an order its genome and temperament decide
@@ -606,10 +715,11 @@ function makeTank(width, height, cw, light) {
   const eggs = resting.map((spec, i) => ({spec, stage: stageOf(spec), x: width * (0.08 + (0.84 * (i + 0.2 + 0.6 * seeded(spec.id)())) / resting.length)}));
   const rnd = seeded('life');
   return {
-    width, height, cw, light, cols, rows, land, pond, depth, fish, eggs, visits: pond ? [] : visits(depth, width), time: 0, hour: clockHour(), splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
+    width, height, cw, light, cols, rows, land, pond, lily, depth, fish, eggs, visits: pond ? [] : visits(depth, width), time: 0, hour: clockHour(), splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
     // small life that is nobody's: a school, drifting plankton, bubbles
     school: Array.from({length: width < 700 ? 4 : 7}, (_, i) => ({x: width * 0.3 + rnd() * 90, y: height * 0.3 + rnd() * 50, vx: 20, vy: 0, speed: 20 + rnd() * 14, ink: ['#b9d2e0', '#f2c14e', '#ef7f8f'][i % 3]})),
-    plankton: Array.from({length: Math.min(60, Math.round((width * height) / 18000))}, () => ({x: rnd() * width, y: rnd() * height, phase: rnd() * 6.3, ch: ".'*+:"[Math.floor(rnd() * 5)]})),
+    // how much drifts is the viewer's choice: none, few, some or lots
+    plankton: Array.from({length: Math.round(Math.min(60, (width * height) / 18000) * [0, 0.35, 1, 2.5][settings().plankton ?? 2])}, () => ({x: rnd() * width, y: rnd() * height, phase: rnd() * 6.3, ch: ".'*+:"[Math.floor(rnd() * 5)]})),
     bubbles: Array.from({length: width < 700 ? 10 : 24}, (_, i) => ({vent: width * [0.12, 0.47, 0.83][i % 3], y: rnd() * height, speed: 18 + rnd() * 24, phase: rnd() * 6.3})),
   };
 }
@@ -872,6 +982,23 @@ function put(t, {art, left, top, lift}, far) {
 // where the two sucker fish are on the grid
 const suckers = t => [0.3, 0.75].map((at, i) => ({x: Math.round(t.cols * (at + Math.sin(t.time * 0.02 + i * 3) * 0.12)), y: t.rows - 3, way: Math.cos(t.time * 0.02 + i * 3) >= 0}));
 
+// the ocean floor seen from above: coral heads and rock round the edges, clear water in the middle
+// [across, down, half width, half height, colour, coral or rock]
+const REEF_AT = [[0.04, 0.9, 13, 5, '#b96a78', true], [0.13, 0.97, 9, 4, '#6d7f8a'], [0.01, 0.55, 6, 4, '#c98a4a', true], [0.94, 0.94, 12, 5, '#b9884a', true],
+  [0.84, 0.99, 10, 3, '#61747f'], [0.99, 0.42, 7, 5, '#8a6aa8', true], [0.62, 0.99, 11, 3, '#4f8f7a', true], [0.9, 0.04, 8, 3, '#61747f'], [0.33, 0.02, 6, 2, '#4f8f7a', true]];
+function reefBed(t) {
+  REEF_AT.forEach(([ax, ay, rx, ry, colour, coral], i) => {
+    const cx = Math.round(t.cols * ax), cy = Math.round(t.rows * ay), rnd = seeded('reef' + i);
+    for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) {
+      // a ragged edge, branching for coral and blocky for rock
+      const d = (x / rx) ** 2 + (y / ry) ** 2 + (rnd() - 0.5) * (coral ? 0.7 : 0.25);
+      if (d > 1) continue;
+      const ch = coral ? (d < 0.3 ? '*' : d < 0.7 ? 'Y+*'[Math.floor(rnd() * 3)] : '.:'[Math.floor(rnd() * 2)]) : d < 0.4 ? '%' : d < 0.75 ? '#' : ':';
+      t.grid.put(cx + x, cy + y, ch, t.tint(colour, 0.3 + 0.25 * d));
+    }
+  });
+}
+
 // lily pads on the pond, each with its notch: [across, down, size]
 const PADS_AT = [[0.1, 0.16, 2], [0.86, 0.22, 1], [0.78, 0.8, 2], [0.18, 0.74, 1]];
 // solid leaves: a shaded disc with a wedge cut out on the right
@@ -944,7 +1071,8 @@ function compose(t) {
   for (const v of t.visits) drawVisitor(t, v);
   // the far ones first
   const near = [...t.fish].sort((a, b) => b.z - a.z);
-  // on the pond each fish casts a soft shadow on the bed
+  if (t.pond && !t.lily) reefBed(t);
+  // seen from above, each fish casts a soft shadow on the bed
   if (t.pond) for (const f of near) {
     const {art, left, top, lift} = pose(t, f);
     for (const [x, y] of art.cells) if ((x + y) % 3 === 0) grid.put(left + x + 2, top + y + lift(x) + 1, '.', tint('#02121a', 0.2));
@@ -958,7 +1086,7 @@ function compose(t) {
     grid.put(left + art.width + 1, mid, ']', tint('#ffe58a', 0));
   }
   for (const e of t.eggs) put(t, stillPose(t, e), 0.05);
-  if (t.pond) lilies(t);
+  if (t.lily) lilies(t);
   // a tap: a small ring of characters, widening as it fades
   for (const r of t.ripples) {
     const x = Math.round(r.x / t.cw), y = Math.round(r.y / ROW), wide = 1 + Math.floor(r.age * 4);
@@ -974,7 +1102,7 @@ function draw() {
   const dpr = scale() * tank.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const water = ctx.createLinearGradient(0, 0, 0, tank.height);
-  WATER[tank.pond ? (tank.light ? 'pondLight' : 'pondDark') : tank.depth || (tank.light ? 'light' : 'dark')].forEach((c, i) => water.addColorStop(i / 2, c));
+  WATER[tank.pond ? (tank.lily ? 'pond' : 'sea') + (tank.light ? 'Light' : 'Dark') : tank.depth || (tank.light ? 'light' : 'dark')].forEach((c, i) => water.addColorStop(i / 2, c));
   ctx.fillStyle = water;
   ctx.fillRect(0, 0, tank.width, tank.height);
   compose(tank);
@@ -1173,6 +1301,45 @@ const visiting = () => (tank?.visits ?? []).map(v => ({name: v.names[v.i % v.nam
 const residents = () => (tank?.fish ?? []).filter(f => f.spec.nobody).map(f => ({...resident(f.spec.id), variety: f.spec.variety}));
 
 // read with no value; a boolean switches the whole tank between side view and the pond seen from above
+function plankton(next) {
+  if (next !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), plankton: next}));
+    build();
+  }
+  return settings().plankton ?? 2;
+}
+// how a creature is drawn, if the viewer chose otherwise: age, size and colour. Looks only: its hash and record stand
+const DRESS = 'grotto-dress';
+const dresses = () => JSON.parse(localStorage.getItem(DRESS) || '{}');
+function dressed(spec) {
+  const o = dresses()[spec.id];
+  if (!o) return spec;
+  const colour = o.colour === undefined ? {} : spec.species === 'koi' || spec.species === 'hammerhead' ? {variety: o.colour} : {skin: o.colour};
+  return {...spec, ...colour, stage: o.stage ?? spec.stage, fit: o.size};
+}
+// read with an id; a key and a value set one thing, and null goes back to the creature's own
+function dress(id, key, value) {
+  if (key !== undefined) {
+    const all = dresses(), one = {...all[id], [key]: value ?? undefined};
+    if (Object.values(one).some(v => v !== undefined)) all[id] = one; else delete all[id];
+    localStorage.setItem(DRESS, JSON.stringify(all));
+    baked.clear();
+    build();
+  }
+  return dresses()[id] ?? {};
+}
+// the colourings a kind comes in, as [value, name, swatch]
+const colours = species => species === 'koi' ? BREEDS.map(k => [k, k])
+  : species === 'hammerhead' ? Object.entries(SHARKS).map(([k, v]) => [k, k, v[0]])
+    : (SKINS[species] ?? []).map((v, i) => [i, `${i + 1}`, v[0]]);
+// what lies under the view from above: 'ocean' or 'pond'
+function water(next) {
+  if (next !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), water: next}));
+    build();
+  }
+  return settings().water ?? 'ocean';
+}
 // which ocean layer the side view shows
 function depth(next) {
   if (next !== undefined) {
@@ -1193,6 +1360,7 @@ function above(on) {
 // one creature, large and still, on the caller's canvas (record cards and the dex)
 function portrait(target, spec) {
   learn(spec);
+  spec = dressed(spec);
   const box = target.getBoundingClientRect();
   const width = box.width || target.width, height = box.height || target.height;
   if (!width || !height || !stagesOf(spec.species)) return;
@@ -1290,4 +1458,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, residents, set, focus, where, above, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, residents, set, focus, where, above, water, plankton, dress, colours, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};

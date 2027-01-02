@@ -10,7 +10,7 @@ const GENES = {
   eyes: ['o', 'O', '@', '^', "'"], tail: ['', '~', '>', '}', '='], crest: ['', '^', '~', "'", 'w'], size: [0.7, 1.0, 1.35, 1.75],
 };
 const VISIBLE = ['colours', 'shape', 'marks', 'tail', 'crest', 'size'];
-const TEMPERS = ['shy', 'curious', 'lazy', 'bold'], NOTES = ['temperament', 'habit', 'trait1', 'trait2'], ARTS = ['line', 'classic', 'over', 'real'];
+const TEMPERS = ['shy', 'curious', 'lazy', 'bold'], NOTES = ['temperament', 'habit', 'trait1', 'trait2'], ARTS = ['shade', 'line', 'classic', 'over', 'real'];
 const PLACES = {top: 'in the open water near the surface', middle: 'through the middle water', floor: 'low over the floor'};
 const VARIETIES = {koi: ['kohaku', 'sanke', 'showa', 'tancho', 'asagi', 'shusui', 'ogon', 'bekko', 'utsuri', 'chagoi', 'kumonryu'], hammerhead: ['slate', 'silver', 'bronze']};
 const RARE = {hammerhead: ['albino', 'leucistic', 'melanistic', 'xanthic']};
@@ -191,7 +191,7 @@ const panel = document.getElementById('grotto'), say = document.getElementById('
 const extras = document.getElementById('extras');
 extras.remove();
 extras.hidden = false;
-const open = () => window.Pondmates.mount(panel, {call, menu, pond: scene, earn: 'Creatures grow by the days you visit.', unit: 'visit', extras});
+const open = () => window.Pondmates.mount(panel, {call, menu, pond: scene, name: 'Vivarium', earn: 'Creatures grow by the days you visit.', unit: 'visit', extras});
 extras.querySelector('#export').onclick = () => {
   const link = make('a', {href: URL.createObjectURL(new Blob([JSON.stringify(load(), null, 1)], {type: 'application/json'})), download: `grotto-${today()}.json`});
   link.click();

@@ -92,7 +92,7 @@ def _new_genome(seed, species, taken):
     raise Refused(409, "no new look is left for this species")
 
 
-ARTS = ("line", "classic", "over", "real")
+ARTS = ("shade", "line", "classic", "over", "real")
 PLACES = {"top": "in the open water near the surface", "middle": "through the middle water", "floor": "low over the floor"}
 
 
