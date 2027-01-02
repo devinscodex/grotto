@@ -33,6 +33,7 @@ function pond(seed) {
   const store = { 'grotto-pond': '{"above":false}' };
   let tick;
   globalThis.window = globalThis;
+  globalThis.grottoHour = 12; // noon, whatever the real clock says
   globalThis.devicePixelRatio = 1;
   globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => (store[k] = String(v)) };
   globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, removeEventListener: noop });
@@ -66,7 +67,7 @@ function locate(api) {
   return Object.fromEntries(Object.entries(sum).map(([id, [x, y, n]]) => [id, [x / n, y / n]]));
 }
 
-const cast = temperament => ["koi", "koi", "koi", "turtle", "jellyfish"].map((species, i) => ({ id: `c${i}`, species, temperament, size: 1, stage: 4 }));
+const cast = temperament => ["koi", "koi", "koi", "turtle", "turtle"].map((species, i) => ({ id: `c${i}`, species, temperament, size: 1, stage: 4 }));
 const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
 const refuge = ([x, y]) => Math.min(x, W - x, y, H - y, ...PADS.map(p => Math.hypot(x - p.x * W, y - p.y * H)));
@@ -207,7 +208,7 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
 // the Classic toggle: every species and stage has both drawings, and choosing changes that one creature only
 {
   const { api } = pond(1);
-  const missing = Object.keys(sheet).filter(k => /^[a-z_]+\.\d$/.test(k) && !/^(anemone|kelp|coral)/.test(k) && !sheet[k.replace(".", "~.")]);
+  const missing = Object.keys(sheet).filter(k => /^[a-z_]+\.\d$/.test(k) && !/^(anemone|kelp|coral|blacktip|white|whale)/.test(k) && !sheet[k.replace(".", "~.")]);
   check(`every drawing has a Classic one${missing.length ? ": " + missing : ""}`, !missing.length);
   const pair = ["a", "b"].map(id => ({ id, species: "koi", stage: 4 }));
   const chars = spec => bake(spec, 4, "s1", 1).cells.map(c => c[2]).join("");
@@ -267,13 +268,14 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   world.step(FPS);
   check("the side view comes back", !world.api.above() && swimmers().every(f => !f.spine));
 }
-// an untouched browser opens on the pond, with no small school and fewer resident koi
+// an untouched browser opens on the pond, with no small school and only sharks in residence
 {
   const world = pond(7);
   localStorage.setItem("grotto-pond", "{}");
   world.api.populate([{ id: "d1", species: "koi", stage: 4 }]);
   check("the pond from above is the default", world.api.above());
-  check("the pond has two resident koi", world.api.residents().filter(r => r.species === "koi").length === 2);
+  const kinds = world.api.residents().map(r => r.species).sort();
+  check("the residents are four kinds of shark", JSON.stringify(kinds) === '["blacktip","hammerhead","whale","white"]');
   let school = false;
   for (let y = 4; y < H; y += 10) for (let x = 4; x < W; x += 10) school ||= world.api.at(x, y) === "wild:school";
   check("no small school from above", !school);
@@ -392,6 +394,45 @@ for (const [layer, expect] of [["sunlit", 14], ["twilight", 5]]) {
   check("no flip-flopping (never two about-faces within 3 s)", fastTurns === 0);
   check("nobody leaves the water", lost === 0);
   check("nothing is ever rotated", !/\.rotate\(/.test(code));
+}
+// each kind behaves like itself
+{
+  const one = (species, extra) => ({ id: `k-${species}`, species, size: 1, stage: 4, temperament: "lazy", ...extra });
+  const track = (spec, seconds, hour = 12, how) => {
+    const world = pond(9);
+    world.api.populate([spec], { pads: PADS });
+    globalThis.grottoHour = hour;
+    const path = [];
+    for (let i = 0; i < seconds * FPS; i++) {
+      if (how) how(world.api, i);
+      world.step(1);
+      const f = globalThis.swimmers().find(s => s.spec.id === spec.id);
+      path.push({ x: f.x, y: f.y, speed: Math.hypot(f.vx, f.vy), doing: f.doing, ripples: 0 });
+    }
+    return path;
+  };
+  const travelled = path => path.reduce((n, p, i) => n + (i ? Math.hypot(p.x - path[i - 1].x, p.y - path[i - 1].y) : 0), 0);
+  for (const species of ["hammerhead", "manta_ray"]) {
+    const path = track(one(species), 120).slice(FPS * 10);
+    const still = path.filter((p, i) => i >= FPS * 5 && travelled(path.slice(i - FPS * 5, i)) < 12).length;
+    check(`a lazy ${species} never hangs still`, still === 0 && path.every(p => p.doing !== "rest"));
+  }
+  const calm = track(one("jellyfish", { temperament: "shy" }), 20);
+  const tapped = track(one("jellyfish", { temperament: "shy" }), 20, 12, (api, i) => { if (i === 100) api.ripple(calm[100].x + 30, calm[100].y + 20); });
+  check("a jellyfish takes no notice of a tap", JSON.stringify(calm) === JSON.stringify(tapped));
+  for (const species of ["turtle", "frog"]) {
+    const path = track(one(species), 260);
+    const up = path.findIndex(p => p.doing === "breathe" && p.y < 110);
+    check(`a ${species} comes up for air and goes back down`, up > 0 && path.slice(up).some(p => p.y > 300));
+  }
+  const noon = species => travelled(track(one(species, { temperament: "curious" }), 60, 12));
+  const dark = species => travelled(track(one(species, { temperament: "curious" }), 60, 1));
+  check("koi slow down at night", dark("koi") < 0.85 * noon("koi"));
+  check("hammerheads range farther at night", dark("hammerhead") > 1.1 * noon("hammerhead"));
+  const speeds = track(one("koi", { temperament: "bold" }), 30).slice(FPS * 8).map(p => p.speed);
+  check("koi kick and glide", Math.max(...speeds) > 1.4 * mean(speeds) * 0.9 && Math.min(...speeds) < 0.7 * mean(speeds));
+  check("a lazy koi reaches its resting place", track(one("koi"), 120).some(p => p.doing === "rest"));
+  globalThis.grottoHour = 12;
 }
 check("same seed, same run", JSON.stringify(roam("bold", 5)) === JSON.stringify(roam("bold", 5)));
 process.exit(failed ? 1 : 0);

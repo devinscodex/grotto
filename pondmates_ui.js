@@ -134,7 +134,7 @@ function note(c) {
 // What this one does, counted in this browser while the tank is up: where it swims, who is beside it, how it reacts
 const HABITS = 'grotto-habits';
 const WHERE = {top: 'near the surface', middle: 'in the middle water', floor: 'low over the floor'};
-const REACTS = {glass: 'came to the glass', bolt: 'darted off', hide: 'took cover', edge: 'kept to the edge', rest: 'settled to rest', cross: 'crossed the tank'};
+const REACTS = {glass: 'came to the glass', bolt: 'darted off', hide: 'took cover', edge: 'kept to the edge', rest: 'settled to rest', breathe: 'came up for air', cross: 'crossed the tank'};
 const habits = () => JSON.parse(localStorage.getItem(HABITS) || '{}');
 function tally(was) {
   const all = habits(), kept = {};
@@ -393,6 +393,9 @@ let studying = 0;
 const WILD = {
   school: ['Small schooling fish', 'Small fish such as sardines gather in large schools, which defends them against predators.', 'https://ocean.si.edu/ocean-life/fish/inside-sardine-tornado'],
   sucker: ['Suckermouth catfish', 'Plecostomus feed on algae, plants, invertebrates and small fish, and live in fresh and brackish water.', 'https://nationalzoo.si.edu/animals/suckermouth-catfish'],
+  blacktip: ['Blacktip reef shark', 'A small to medium shark with white-edged black tips on its fins.', 'https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/blacktip-reef-shark'],
+  white: ['White shark', 'White sharks are about 4 feet long at birth and can reach 21 feet as adults.', 'https://www.fisheries.noaa.gov/species/white-shark'],
+  whale: ['Whale shark', 'The largest fish in the sea, a filter feeder that takes in plankton and other small life with each gulp of water.', 'https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/whale-shark'],
   plankton: ['Plankton', 'Plankton drift with tides and currents; they cannot swim well enough to move against them.', 'https://oceanservice.noaa.gov/facts/plankton.html'],
 };
 // the small life has no record: a short card in the water beside it
@@ -571,6 +574,11 @@ const showMe = id => btn('Show me', () => {
 function card(c, r) {
   const back = btn('‹ Back', () => openCard(''), 'sx-btn pm-back');
   if (c) return [back, record(c)];
+  if (r.wild) { // a kind with no dex page: a name, one sourced fact
+    const [name, fact, href] = WILD[r.wild];
+    return [back, make('div', {className: 'pm-card'}, make('strong', {textContent: name}), make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}),
+      make('p', {textContent: fact}), make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'}), make('div', {className: 'pm-actions'}, showMe(r.id)))];
+  }
   const kind = data.dex[r.species];
   return [back, make('div', {className: 'pm-card'}, make('strong', {textContent: kind.label}), make('em', {textContent: kind.latin}),
     make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}), facts(kind),
@@ -596,7 +604,7 @@ function tiles() {
     form.scrollIntoView({block: 'nearest'});
     species.focus();
   }));
-  const others = (host.pond.residents?.() ?? []).map(r => tile(portrait({...r, genome: {size: 1}}), data.dex[r.species].label, 'resident', () => openCard(r.id)));
+  const others = (host.pond.residents?.() ?? []).map(r => tile(portrait({...r, genome: {size: 1}}), r.wild ? WILD[r.wild][0] : data.dex[r.species].label, 'resident', () => openCard(r.id)));
   return [freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore', {}); })) : '',
     make('h4', {textContent: `Yours · ${yours.length} of ${data.most}`}),
     make('div', {className: 'pm-tiles'}, ...yours, ...empty),

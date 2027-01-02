@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.12'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.13'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -21,7 +21,7 @@ for (const block of SPRITES.split(/^@ /m).slice(1)) {
 }
 
 // px per second at pace 1
-const SPEED = {koi: 34, hammerhead: 26, turtle: 20, manta_ray: 24, jellyfish: 7, frog: 16};
+const SPEED = {koi: 34, hammerhead: 26, blacktip: 30, white: 24, whale: 13, turtle: 20, manta_ray: 24, jellyfish: 7, frog: 16};
 const SPECIES = Object.entries({koi: 'Koi', hammerhead: 'Hammerhead', frog: 'Frog', turtle: 'Green turtle',
   jellyfish: 'Moon jellyfish', manta_ray: 'Manta ray'}).map(([key, label]) => ({key, label}));
 const ROOTED = {anemone: '#ff9fb2', kelp: '#9db35a', coral: '#ef7f8f'};
@@ -96,19 +96,13 @@ const KOI = {
     const tint = r() < 0.65 ? WHITE : HI;
     return [SUMI, patched(SUMI, own(r, [[0.09, 0.45, 0.14, 0.85, tint], [0.4, -0.45, 0.13, 1, tint], [0.64, 0.5, 0.12, 0.95, tint], [0.86, -0.3, 0.09, 0.9, tint]]))];
   },
-  // not koi: reef look-alikes on the koi body. Clownfish: three white bands edged dark; blue tang: dark sweep, yellow tail
-  clown: () => [ORANGE, f => {
-    const off = Math.min(Math.abs(f - 0.14), Math.abs(f - 0.46), Math.abs(f - 0.72));
-    return off < 0.06 ? WHITE : off < 0.1 ? SUMI : ORANGE;
-  }],
-  tang: () => [GOLD, (f, v) => (f > 0.74 ? GOLD : f > 0.2 && Math.abs(v + 0.1) < 0.55 - Math.abs(f - 0.48) ? NAVY : BLUE)],
   chagoi: r => {
     const from = 0.15 + r() * 0.3, wide = 0.4 + r() * 0.5;
     return [TEA, (f, v) => (f > from && Math.abs(v) < wide && scales(f, v) ? TEA_DARK : TEA)];
   },
   kumonryu: r => [SUMI, patched(SUMI, own(r, [[0.05, 0, 0.09, 0.75, WHITE], [0.38, 0.65, 0.17, 0.7, WHITE], [0.62, -0.6, 0.15, 0.75, WHITE], [0.85, 0.2, 0.08, 0.9, WHITE]]))],
 };
-const BREEDS = Object.keys(KOI).filter(k => k !== 'clown' && k !== 'tang');
+const BREEDS = Object.keys(KOI);
 
 // hammerhead shades: [body, belly, fin, mark, eye]
 const SHARKS = {
@@ -119,6 +113,7 @@ const SHARKS = {
 };
 // [body, belly, fin, accent]
 const SKINS = {
+  blacktip: [['#c2b296', '#f4eee2', '#ad9c80', '#727b86']], white: [['#93a1b0', '#f2f5f7', '#78879a', '#33414f']], whale: [['#6488ad', '#d9e4ea', '#4f6f92', '#e4f4ff']],
   turtle: [['#7a9a68', '#e0d29c', '#5d8a66', '#b98a3a'], ['#8a9860', '#e2cc9a', '#6a8c5a', '#c07a40'], ['#5f8a78', '#d2cca0', '#4c7a6c', '#8a8a3c']],
   jellyfish: [['#8fb4d0', '#e2f0f8', '#8fb4d0', '#d07ac4'], ['#aea0c8', '#ece4f4', '#aea0c8', '#a868d4'], ['#c89ea6', '#f6e6e4', '#c89ea6', '#e06890']],
   manta_ray: [['#6c7c96', '#eef1f0', '#54688a', '#3c4c68'], ['#7890aa', '#d9e4ea', '#5c7490', '#40566e'], ['#8a7660', '#e2d8c4', '#6e5c48', '#54463a']],
@@ -223,6 +218,10 @@ const OVER = {
     half: [[0, 0.04], [0.07, 0.12], [0.22, 0.17], [0.45, 0.17], [0.66, 0.1], [0.82, 0.035], [0.88, 0.04], [1, 0.13]]},
   hammerhead: {len: [220, 260, 310, 370], sway: 0.07, head: 0.035, fin: 0.18,
     half: [[0, 0.14], [0.03, 0.21], [0.08, 0.19], [0.11, 0.05], [0.3, 0.095], [0.5, 0.08], [0.75, 0.035], [0.92, 0.014], [1, 0.014]]},
+  // the residents of other kinds, grown
+  blacktip: {len: [170], sway: 0.08, head: 0.02, fin: 0.16, half: [[0, 0.02], [0.12, 0.08], [0.35, 0.1], [0.6, 0.06], [0.9, 0.015], [1, 0.012]]},
+  white: {len: [330], sway: 0.06, head: 0.015, fin: 0.19, half: [[0, 0.02], [0.1, 0.09], [0.32, 0.13], [0.6, 0.08], [0.9, 0.018], [1, 0.014]]},
+  whale: {len: [480], sway: 0.05, head: 0.008, fin: 0.17, half: [[0, 0.075], [0.08, 0.11], [0.3, 0.13], [0.6, 0.075], [0.9, 0.018], [1, 0.012]]},
 };
 const overAt = (species, stage) => !!OVER[species]?.len[stage];
 function halfWidth(half, s) {
@@ -240,7 +239,7 @@ const shade = d => RAMP[Math.min(RAMP.length - 1, Math.floor(clamp(d, 0, 1) ** 1
 
 // cells for one fish along `spine` (px, head first); no backgrounds, the shading draws the shape
 function overhead(spec, stage, spine, phase, cw) {
-  const kind = OVER[spec.species], paint = paintFor(spec, stage), shark = spec.species === 'hammerhead';
+  const kind = OVER[spec.species], paint = paintFor(spec, stage), shark = spec.species !== 'koi';
   const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.3 : 1;
   // a point on the body: s along it, v across (-1..1 is inside), with the beat of the tail added
   const point = (s, v) => {
@@ -285,7 +284,10 @@ function overhead(spec, stage, spine, phase, cw) {
       if (!body.has(key) || d < body.get(key)[0]) body.set(key, [d, p, s, j / across]);
     }
   }
-  for (const [d, p, s, v] of body.values()) put(p, shade(shark && s < 0.1 ? d * 0.55 : d), paint(' ', s, v)); // the hammer stays solid to its tips
+  for (const [d, p, s, v] of body.values()) {
+    const spot = spec.species === 'whale' && d < 0.8 && (Math.round(s * 40) + 2 * Math.round(v * 5)) % 5 === 0;
+    put(p, spot ? 'o' : shade(shark && s < 0.1 ? d * 0.55 : d), paint(spot ? 'a' : ' ', s, v)); // a shark's head stays solid
+  }
   // on a shark the dark ridge of the tall dorsal
   if (shark) for (let s = 0.3; s <= 0.52; s += 0.012) put(point(s, 0), '#', mix(paint('f', s, 0), '#1c2b3a', 0.55));
   if (spec.genome?.crest) put(point(0.19, 0), spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
@@ -327,11 +329,11 @@ function bake(spec, stage, frame, face) {
   }
   const classic = art === 'classic';
   const real = art === 'real' && realOf(spec.species, stage);
-  const custom = art === 'line' && stage > 0 && drawnFrames(spec.species);
   const step = sizeStep(spec, stage);
   const key = [spec.id, spec.species, stage, frame, face, spec.variety, spec.genome?.shape, spec.genome?.tail, spec.genome?.crest, step, art].join('|');
   let out = baked.get(key);
   if (out) return out;
+  const custom = art === 'line' && stage > 0 && drawnFrames(spec.species);
   let rows, mask, inks, bgs;
   if (custom) ({rows, inks} = custom);
   const [name, stretch] = classic ? [`${spec.species}~.${stage}`, step] : real ? ['real', step] : drawingFor(spec.species, stage, step);
@@ -535,14 +537,14 @@ const REEF = ['><>', '<><'];
 
 // ── visitors: small animals that swim or creep through, a few at a time, by the water they are in ──
 // Nobody's own. Each leaves one side before the next one enters, so none appears or turns in plain view.
-const MARGIN = 100, CREEPS = ['octopus', 'nudibranch', 'crayfish', 'pond-snail', 'cave-shrimp'];
+const MARGIN = 100, AWAY = 700, CREEPS = ['octopus', 'nudibranch', 'crayfish', 'pond-snail', 'cave-shrimp'];
 const HOMES = {sunlit: ['reef', 'river', 'pond'], deep: ['deep', 'cave']};
 function visits(depth, width) {
   const homes = HOMES[depth ? 'deep' : 'sunlit'];
   const here = floor => homes.flatMap(home => Object.keys(VISITORS).filter(n => VISITORS[n].home === home && CREEPS.includes(n) === floor));
   const slot = (names, i, x, dir) => ({names, i, x, dir, band: 0.22 + 0.24 * i, floor: names.every(n => CREEPS.includes(n))});
   const swim = here(false), creep = here(true);
-  return [slot(swim, 0, width * 0.25, 1), slot(swim, Math.floor(swim.length / 2), width * 0.7, -1), slot(creep, 0, width * 0.45, 1)].slice(width < 600 ? 1 : 0);
+  return [slot(swim, 0, width * 0.25, 1), slot(creep, 0, width * 0.7, -1)].slice(width < 600 ? 1 : 0);
 }
 function travel(t, v, dt) {
   const kind = VISITORS[v.names[v.i % v.names.length]];
@@ -550,10 +552,10 @@ function travel(t, v, dt) {
   const pace = v.names[v.i % v.names.length] === 'anglerfish' ? (part(t.time / 7) > 0.86 ? 4 : 0.5)
     : v.floor ? (Math.sin(t.time * 0.4 + v.band * 9) > -0.3 ? 1 : 0) : 1;
   v.x += kind.speed * pace * v.dir * dt;
-  if (v.x > t.width + MARGIN || v.x < -MARGIN) {
+  if (v.dir > 0 ? v.x > t.width + MARGIN : v.x < -MARGIN) {
     v.i++;
     v.dir = -v.dir;
-    v.x = v.dir > 0 ? -MARGIN : t.width + MARGIN;
+    v.x = v.dir > 0 ? -AWAY : t.width + AWAY;
   }
 }
 // its drawing now, and where that sits on the grid
@@ -581,8 +583,9 @@ function makeTank(width, height, cw, light) {
   const list = custom?.filter(c => c.species in ROOTED || SPECIES.some(k => k.key === c.species))
     ?? ['koi', 'koi', 'koi', 'jellyfish'].map((species, i) => ({id: 'pond' + i, species}));
   const pond = !!settings().above; // seen from above, on a lily pond
-  const resident = width < 600 ? [] : [{id: 'resident', species: 'hammerhead', stage: 2, nobody: true},
-    ...['clown', 'tang', 'clown', 'tang'].slice(0, pond ? 2 : 4).map((variety, i) => ({id: variety + i, species: 'koi', variety, stage: 3, nobody: true}))];
+  // the residents are sharks, small to huge; 'resident' is the brown hammerhead
+  const resident = width < 600 ? [] : [['resident', 'hammerhead', 2], ['blacktip', 'blacktip', 0], ['white', 'white', 0], ['whale', 'whale', 0]]
+    .map(([id, species, stage]) => ({id, species, stage, nobody: true}));
   const moving = [...resident, ...list.filter(c => !isStill(c))];
   const fish = moving.map((spec, i) => newSwimmer(spec, width, height, i, moving.length));
   // everyone keeps a depth of its own, spread top to bottom in an order its genome and temperament decide
@@ -603,7 +606,7 @@ function makeTank(width, height, cw, light) {
   const eggs = resting.map((spec, i) => ({spec, stage: stageOf(spec), x: width * (0.08 + (0.84 * (i + 0.2 + 0.6 * seeded(spec.id)())) / resting.length)}));
   const rnd = seeded('life');
   return {
-    width, height, cw, light, cols, rows, land, pond, depth, fish, eggs, visits: pond ? [] : visits(depth, width), time: 0, splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
+    width, height, cw, light, cols, rows, land, pond, depth, fish, eggs, visits: pond ? [] : visits(depth, width), time: 0, hour: clockHour(), splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
     // small life that is nobody's: a school, drifting plankton, bubbles
     school: Array.from({length: width < 700 ? 4 : 7}, (_, i) => ({x: width * 0.3 + rnd() * 90, y: height * 0.3 + rnd() * 50, vx: 20, vy: 0, speed: 20 + rnd() * 14, ink: ['#b9d2e0', '#f2c14e', '#ef7f8f'][i % 3]})),
     plankton: Array.from({length: Math.min(60, Math.round((width * height) / 18000))}, () => ({x: rnd() * width, y: rnd() * height, phase: rnd() * 6.3, ch: ".'*+:"[Math.floor(rnd() * 5)]})),
@@ -614,8 +617,63 @@ function makeTank(width, height, cw, light) {
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 const part = n => n - Math.floor(n);
 
-// where a creature wants to be and how fast, by its temperament
+// what kind of animal it is decides what it does; temperament (above) only how
+const AIR = {turtle: [110, 20], frog: [55, 18]}; // seconds between breaths and for the trip up; play timing, not real
+const CRUISERS = ['hammerhead', 'manta_ray', 'blacktip', 'white', 'whale']; // they never hang still
+const NIGHT_PACE = {koi: 0.6, turtle: 0.6, frog: 1.3, hammerhead: 1.3};
+const day = hour => clamp((hour - 6) / 2, 0, 1) * clamp((20 - hour) / 2, 0, 1); // 1 by day, 0 by night
+const clockHour = () => window.grottoHour ?? new Date().getHours() + new Date().getMinutes() / 60;
+
 function mind(t, f) {
+  const {width: W, height: H, time} = t;
+  const {x, y, seed, temper} = f, kind = f.spec.species;
+  // a jellyfish pulses and drifts, and neither notices a tap nor follows a pointer
+  if (kind === 'jellyfish') {
+    return {goal: {x: clamp(x + Math.sin(time * 0.05 + seed * 6.3) * 200, W * 0.06, W * 0.94), y: H * f.band + Math.sin(time * 0.6 + seed * 6.3) * 45},
+      pace: 0.4 + 1.2 * Math.max(0, Math.sin(time * 2.4 + seed * 9)), doing: 'swim', own: true};
+  }
+  // a tap travels: it is noticed when its ring gets there
+  const tap = t.splash, reach = tap ? Math.hypot(x - tap.x, y - tap.y) : Infinity, since = tap ? time - tap.at - reach / 500 : -1;
+  if (since >= 0 && since < 1.2 && temper !== 'shy' && temper !== 'curious' && temper !== 'bold' && reach < (temper === 'lazy' ? 70 : 130)) {
+    const away = (x - tap.x) / (reach || 1);
+    return {goal: {x: clamp(x + away * 120, W * 0.06, W * 0.94), y: clamp(y + (kind === 'frog' ? 120 : (y - tap.y) / (reach || 1) * 80), H * 0.08, H * 0.92)},
+      pace: kind === 'turtle' ? 0.9 : 1.4, doing: 'bolt', own: true};
+  }
+  const night = 1 - day(t.hour);
+  // air breathers go up now and then, and come back to where they were
+  if (AIR[kind] && !t.pond) { // from above there is no up to swim to
+    const [every, trip] = AIR[kind], at = part(time / every + seed) * every;
+    if (at < trip) {
+      if (f.doing !== 'breathe') [f.home, f.gulped] = [{x, y}, false];
+      return {goal: {x: x + f.face * 120, y: 0}, pace: 1.3, doing: 'breathe', own: true, climb: 2.2};
+    }
+    if (f.home && at < trip * 2) return {goal: f.home, pace: 1, doing: 'swim', own: true, climb: 1.8};
+  }
+  let want = temperament(t, f);
+  if (since < 0 && tap && temper === 'shy' && want.doing === 'bolt') want = temperament({...t, splash: null}, f);
+  if (want.doing !== 'bolt') {
+    // turtles lie up on their ledge at night
+    if (kind === 'turtle' && night > 0.5 && !t.pond) {
+      const ledge = {x: t.land.cover.x * W + (seed - 0.5) * 160, y: H * 0.85};
+      const there = Math.hypot(x - ledge.x, y - ledge.y) < 90;
+      want = {goal: ledge, pace: there ? 0.08 : 0.6, doing: there ? 'rest' : 'swim', own: true, climb: 1};
+    }
+  }
+  let {pace} = want;
+  pace *= 1 + ((NIGHT_PACE[kind] ?? 1) - 1) * night;
+  // koi kick and glide
+  if (kind === 'koi' && want.doing !== 'bolt' && want.doing !== 'rest') pace *= 1.6 - 1.2 * part(time / (2.4 + seed) + seed);
+  if (!CRUISERS.includes(kind)) return {...want, pace};
+  // a cruiser with nowhere to be makes a long slow pass
+  if (temper === 'lazy' || want.doing === 'rest') {
+    const leg = Math.floor(time / 40 + seed * 2) % 2;
+    return {goal: {x: W * (leg ? 0.9 : 0.1), y: H * f.band}, pace: Math.max(0.55, pace), doing: 'swim', own: true};
+  }
+  return {...want, pace: Math.max(0.6, pace)};
+}
+
+// where a creature wants to be and how fast, by its temperament
+function temperament(t, f) {
   const {width: W, height: H, time} = t;
   const cover = {x: t.land.cover.x * W, y: t.land.cover.y * H};
   const {temper, seed, x, y} = f;
@@ -639,7 +697,7 @@ function mind(t, f) {
   if (temper === 'lazy') {
     const rest = seed < 0.6 ? {x: cover.x + (seed - 0.3) * 200, y: H * 0.88} : {x: W * (0.12 + 0.76 * seed), y: H * 0.85};
     const there = Math.hypot(x - rest.x, y - rest.y) < 90;
-    return {goal: rest, pace: there ? 0.08 : 0.3, doing: there ? 'rest' : 'swim'};
+    return {goal: rest, pace: there ? 0.08 : 0.3, doing: there ? 'rest' : 'swim', own: true};
   }
   // bold: straight across the open water and back
   const leg = Math.floor(time / 26 + seed * 2);
@@ -651,11 +709,12 @@ const isOver = (t, f) => overAt(f.spec.species, f.stage) && (t.pond || look(f.sp
 // seen from above: always moving forward, turning in wide arcs, the body following the head
 function glide(t, f, dt) {
   const {width: W, height: H} = t;
-  const len = overLength(f.spec, f.stage), shark = f.spec.species === 'hammerhead';
+  const len = overLength(f.spec, f.stage), shark = f.spec.species !== 'koi';
   f.spine ||= straightSpine(f.x, f.y, (f.dir ??= f.face > 0 ? 0 : Math.PI), len);
-  let {goal, pace, doing} = mind(t, f);
-  if (f.spec.nobody && shark) [goal, pace] = [{x: W * (0.5 + 0.4 * Math.cos(t.time / 19)), y: H * (0.5 + 0.3 * Math.sin(t.time / 19))}, 0.8];
-  else if (doing === 'swim' || doing === 'cross') goal = {x: goal.x, y: f.band * H};
+  let {goal, pace, doing, own} = mind(t, f);
+  const round = t.time / 19 + f.seed * 6.3; // each resident on its own part of a wide circle
+  if (f.spec.nobody) [goal, pace] = [{x: W * (0.5 + 0.4 * Math.cos(round)), y: H * (0.5 + 0.34 * Math.sin(round))}, 0.8];
+  else if (!own && (doing === 'swim' || doing === 'cross')) goal = {x: goal.x, y: f.band * H};
   f.doing = doing;
   const speed = (shark ? 30 : 34) * clamp(pace, 0.45, 2.2), radius = len * (shark ? 0.55 : 0.5);
   const turnTo = a => Math.atan2(Math.sin(a - f.dir), Math.cos(a - f.dir));
@@ -671,7 +730,7 @@ function glide(t, f, dt) {
   }
   if (koi) turn += turnTo(Math.atan2(hy, hx)) * 0.25;
   // sharks give each other room
-  if (shark) for (const o of t.fish) if (o !== f && o.spec.species === 'hammerhead') {
+  if (shark) for (const o of t.fish) if (o !== f && o.spec.species !== 'koi' && o.dir !== undefined) {
     const d = Math.hypot(o.x - f.x, o.y - f.y);
     if (d < len * 1.3) turn += turnTo(Math.atan2(f.y - o.y, f.x - o.x)) * 1.2 * (1 - d / (len * 1.3));
   }
@@ -700,11 +759,11 @@ function swim(t, f, dt) {
   const {width: W, height: H} = t;
   const pose = bake(f.spec, f.stage, 's1', f.face);
   const halfW = (pose.width * t.cw) / 2, halfH = (pose.height * ROW) / 2;
-  let {goal, pace, doing} = mind(t, f);
-  if (f.spec.nobody && f.spec.species === 'hammerhead') { // the resident cruises the whole tank, slowly and wide
+  let {goal, pace, doing, own, climb} = mind(t, f);
+  if (f.spec.nobody) { // a resident cruises the whole tank, slowly and wide
     goal = {x: f.face > 0 ? W * 0.94 : W * 0.06, y: H * (f.band + 0.08 * Math.sin(t.time / 23))};
     pace = 0.8;
-  } else if (doing === 'swim' || doing === 'cross') goal = {x: goal.x, y: f.band * H}; // each keeps its own depth
+  } else if (!own && (doing === 'swim' || doing === 'cross')) goal = {x: goal.x, y: f.band * H}; // each keeps its own depth
   f.doing = doing;
   // koi keep loosely together, and everyone gives way up or down to whoever is in the way
   let aside = 0;
@@ -726,22 +785,28 @@ function swim(t, f, dt) {
     f.cool = TURN_S + 3;
     f.turned = false;
   }
-  let want = f.face * speed * clamp(ahead / Math.max(60, halfW), 0.15, 1);
+  let want = f.face * speed * clamp(ahead / Math.max(60, halfW), CRUISERS.includes(f.spec.species) ? 0.6 : 0.15, 1);
   if (f.turn > 0) {
     f.turn -= dt;
-    want = 0;
+    want = f.face * speed * 0.25; // it carries a little way through the turn
     if (!f.turned && f.turn < TURN_S / 2) { f.face = -f.face; f.turned = true; }
   }
   f.vx += (want - f.vx) * Math.min(1, dt * 1.8);
-  f.vy += (clamp((goal.y - f.y) * 0.2 + aside * 16, -Math.max(8, speed * 0.35), Math.max(8, speed * 0.35)) - f.vy) * Math.min(1, dt * 1.2);
+  const rise = Math.max(8, speed * (climb ?? 0.35));
+  f.vy += (clamp((goal.y - f.y) * 0.2 + aside * 16, -rise, rise) - f.vy) * Math.min(1, dt * 1.2);
   f.x = clamp(f.x + f.vx * dt, halfW, Math.max(halfW, W - halfW));
   f.y = clamp(f.y + f.vy * dt, ROW * 2 + halfH, Math.max(ROW * 2 + halfH, H - ROW * 2 - halfH));
+  if (doing === 'breathe' && !f.gulped && f.y < ROW * 4 + halfH) {
+    t.ripples.push({x: f.x, y: ROW, age: 0});
+    f.gulped = true;
+  }
   // the tail beats faster the faster it goes
   f.beat += dt * (1.2 + Math.abs(f.vx) / 16);
 }
 
 function step(t, dt) {
   t.time += dt;
+  t.hour = clockHour();
   for (const f of t.fish) swim(t, f, dt);
   for (const v of t.visits) travel(t, v, dt);
   for (const r of t.ripples) r.age += dt;
@@ -824,7 +889,7 @@ function lilies(t) {
 function compose(t) {
   const {grid, cols, rows, time, tint, land, light} = t;
   grid.clear();
-  const night = !light && (new Date().getHours() >= 19 || new Date().getHours() < 7);
+  const night = !light && day(t.hour) < 0.5;
   // light falling from the surface, fading with depth
   if (!light && !t.pond && !t.depth)
     for (let n = 0; n < 5; n++) {
@@ -858,6 +923,9 @@ function compose(t) {
         grid.put(p.x + x, p.y + y, ch, glint ? '#8ff6e8' : tint(p.top && y < rows_.length * 0.3 ? p.top : p.ink, dim));
       }));
     }
+    // coral polyps come out after dark
+    for (const p of land.pieces) if (p.name.startsWith('coral') && day(t.hour) < 0.5)
+      [...p.art[0][0]].forEach((ch, x) => x % 2 === 0 && grid.put(p.x + x, p.y - 1, Math.sin(time * 1.5 + x) > 0 ? '*' : '+', tint('#ffc9e0', 0.15)));
     for (const p of land.plants)
       for (let i = 0; i < p.tall; i++) {
         const lean = Math.round(Math.sin(time * 0.9 + p.phase + i * 0.4) * i * 0.18);
@@ -1094,7 +1162,8 @@ function where(id) {
 function resident(id) {
   if (id?.startsWith('wild:')) return {id, wild: id.slice(5), home: VISITORS[id.slice(5)]?.home};
   const spec = tank?.fish.find(f => f.spec.nobody && f.spec.id === id)?.spec;
-  return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true} : null;
+  // a kind with no dex entry is described like a visitor
+  return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true, ...(spec.species !== 'hammerhead' && {wild: spec.species})} : null;
 }
 
 // who is passing through right now, and which way each is headed
@@ -1165,7 +1234,7 @@ function ripple(clientX, clientY) {
   if (tank.ripples.length >= 6) tank.ripples.shift();
   tank.ripples.push({x: p.x, y: p.y, age: 0});
   // shy ones flee for the first 2.5 s, curious ones look for 6
-  tank.splash = {x: p.x, y: p.y, until: tank.time + 6};
+  tank.splash = {x: p.x, y: p.y, at: tank.time, until: tank.time + 6};
 }
 
 function pointer(clientX, clientY) {
