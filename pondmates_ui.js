@@ -88,7 +88,7 @@ const release = c => {
   send('release', {id: c.id});
 };
 // this one creature's art, stepped through whatever its kind has at this stage
-const ARTS = {shade: 'Shaded', line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic', stars: 'Starry'};
+const ARTS = {shade: 'Shaded', moss: 'Textured', line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic', stars: 'Starry'};
 const swaps = c => host.pond.draws(c.species) && host.pond.looks(c.species, c.level).length > 1;
 // below a young adult the Realistic drawing cannot be read, so the line one shows: say so
 const artName = c => `Art: ${ARTS[host.pond.look(c.id)]}${host.pond.look(c.id) === 'real' && c.level < 2 ? ' (line until grown)' : ''}`;
@@ -398,6 +398,7 @@ const WILD = {
   plankton: ['Plankton', 'Plankton drift with tides and currents; they cannot swim well enough to move against them.', 'https://oceanservice.noaa.gov/facts/plankton.html'],
 };
 // the small life has no record: a short card in the water beside it
+Object.defineProperty(WILD, 'moon', {get: () => ['The Moon', `${moon()}. ${moonFacts()}`, 'https://science.nasa.gov/moon/moon-phases/']});
 const WATERS = {meadow: 'the meadow', reef: 'the reef', river: 'the river', pond: 'the pond', deep: 'the deep sea', cave: 'fresh water and caves'};
 function about(wild, x, y, home) {
   // a visitor has a name and where it is from; facts wait until each has a source
@@ -478,32 +479,102 @@ const choose = (label, options, at, set) => make('div', {className: 'pm-row', ro
 
 // the places to visit: [key, name, how to show it]. A new biome is one more line here
 const biomes = pond => [
-  ['ocean', 'Ocean', () => { pond.meadow?.(false); pond.water('ocean'); }],
-  ['pond', 'Lily pond', () => { pond.meadow?.(false); pond.water('pond'); pond.above(true); }], // seen from above only
-  ...(pond.meadow ? [['meadow', 'Meadow', () => pond.meadow(true)]] : []),
+  ['ocean', 'Ocean', () => pond.meadow(false)],
+  ['meadow', 'Meadow', () => pond.meadow(true)],
 ];
-function biomeRow(pond) {
-  const all = biomes(pond), at = pond.meadow?.() ? 'meadow' : pond.above?.() && pond.water() === 'pond' ? 'pond' : 'ocean';
-  return choose('Biome', all.map(([key, name]) => [key, name]), at, key => all.find(b => b[0] === key)[2]());
+const biomeRow = pond => choose('Biome', biomes(pond).map(([key, name]) => [key, name]), pond.meadow() ? 'meadow' : 'ocean', key => {
+  biomes(pond).find(b => b[0] === key)[2]();
+  if (audio) sound(true);
+});
+
+// a count with its two buttons
+function stepper(name, note, n, most, set) {
+  const step = (text, to, off) => Object.assign(btn(text, () => { set(to); draw(); }), {disabled: off, ariaLabel: `${text === '+' ? 'More' : 'Fewer'} ${name}`});
+  return make('div', {className: 'pm-count', role: 'group', ariaLabel: name},
+    make('span', {}, name, make('small', {className: 'sx-note', textContent: note})),
+    step('−', n - 1, n <= 0), make('b', {textContent: n}), step('+', n + 1, n >= most));
 }
 
-// the tank's controls, first thing in the panel: what you are looking at, then how it looks
-function settings() {
-  const pond = host.pond, up = pond.above?.(), dry = pond.meadow?.();
-  const said = make('span', {className: 'sx-note', role: 'status', textContent: moon()});
-  const tell = text => { said.textContent = [text, moon()].filter(Boolean).join(' · '); };
+// the moon tonight: phase, how much is lit, its age and what comes next
+const LUNATION = 29.530589, NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+const moonAge = now => ((now - NEW_MOON) / 864e5) % LUNATION;
+const dayName = t => new Date(t).toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
+function moonFacts(now = Date.now()) {
+  const age = moonAge(now), until = at => now + ((at - age + LUNATION) % LUNATION) * 864e5;
+  return `Day ${Math.floor(age) + 1} of 29. Next full moon ${dayName(until(LUNATION / 2))}, next new moon ${dayName(until(0))}.`;
+}
+
+// the place: where you are looking from, its light and sound, and the land itself
+function place() {
+  const pond = host.pond, dry = pond.meadow(), up = pond.above();
+  const light = Object.entries(DEPTHS).map(([k, [name, metres]]) => [k, name, metres]);
   const rows = [
-    ...(pond.water ? [biomeRow(pond)] : []),
-    // from the side there is only the sea, so leaving the view from above leaves the lily pond
-    ...(pond.above && !dry ? [choose('View', [[false, 'Side'], [true, 'Above']], up, on => { if (!on) pond.water?.('ocean'); pond.above(on); })] : []),
-    ...(!up && !dry && pond.depth ? [choose('Depth', Object.entries(DEPTHS).map(([k, [name, metres]]) => [k, name, metres]), pond.depth(), pond.depth)] : []),
-    ...(pond.plankton ? [choose(dry ? 'Fireflies' : 'Plankton', [[0, 'None'], [1, 'Few'], [2, 'Some'], [3, 'Lots']], pond.plankton(), pond.plankton)] : []),
+    ...(dry ? [choose('Light', [[null, 'Clock', 'Follows your time of day'], ...light.map(([k, name]) => [k, name])], pond.daytime(), pond.daytime)]
+      : [choose('Fish art', [['shade', 'Shaded'], ['moss', 'Textured', 'The meadow\'s texture']], pond.fishArt(), pond.fishArt), choose('View', [[false, 'Side'], [true, 'Above']], up, pond.above), ...(up ? [] : [choose('Depth', light, pond.depth(), pond.depth)])]),
+    choose(dry ? 'Fireflies' : 'Plankton', [[0, 'None'], [1, 'Few'], [2, 'Some'], [3, 'Lots']], pond.plankton(), pond.plankton),
     ...sizes(),
-    choose('Sound', [[false, 'Off'], [true, 'Water']], !!localStorage.getItem('grotto-sound'), sound),
+    soundRow(dry),
   ];
-  const art = sharkArt(tell);
-  return make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'Tank controls'}, ...rows,
-    ...(art.length ? [make('details', {}, make('summary', {textContent: 'Your own shark drawing'}), make('div', {className: 'pm-actions'}, ...art))] : []), said);
+  const art = sharkArt(text => { said.textContent = text; }), said = make('span', {className: 'sx-note', role: 'status'});
+  return [make('div', {className: 'pm-care', role: 'toolbar', ariaLabel: 'Place controls'}, ...rows),
+    make('h4', {textContent: 'Moon'}),
+    make('p', {}, make('strong', {textContent: moon()}), make('br'), make('span', {className: 'sx-note', textContent: moonFacts()})),
+    ...landRows(),
+    ...(art.length ? [make('details', {}, make('summary', {textContent: 'Your own shark drawing'}), make('div', {className: 'pm-actions'}, ...art), said)] : []),
+    host.extras ?? ''];
+}
+
+// the land and who lives on it, kept in the browser by name or carried as a plain file
+const KEPT = 'vivarium-lands';
+const kept = () => { try { return JSON.parse(localStorage.getItem(KEPT)) ?? []; } catch { return []; } };
+const keep = list => localStorage.setItem(KEPT, JSON.stringify(list.slice(-12)));
+function landRows() {
+  const pond = host.pond, said = make('p', {className: 'sx-note', role: 'status'});
+  const name = make('input', {className: 'sx-input', placeholder: 'Name this land', maxLength: 30, ariaLabel: 'Name this land'});
+  const save = () => {
+    const title = name.value.trim() || `Land ${kept().length + 1}`, eco = pond.ecosystem();
+    delete eco.picture;
+    keep([...kept().filter(k => k.name !== title), {name: title, ecosystem: eco}]);
+    draw();
+  };
+  const download = () => {
+    const eco = pond.ecosystem(), link = make('a', {href: URL.createObjectURL(new Blob([JSON.stringify(eco, null, 1)], {type: 'application/json'})),
+      download: `vivarium-${eco.biome}-${new Date().toISOString().slice(0, 10)}.json`});
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  const pick = make('input', {type: 'file', accept: '.json,application/json', hidden: true});
+  pick.onchange = async () => {
+    try {
+      if (pick.files[0].size > 500000) throw new Error('That file is too large.');
+      pond.restore(JSON.parse(await pick.files[0].text()));
+      draw();
+    } catch (e) { said.textContent = e instanceof SyntaxError ? 'That is not a Vivarium ecosystem file.' : e.message; }
+  };
+  return [make('h4', {textContent: 'Land'}),
+    make('p', {className: 'sx-note', textContent: 'Every land is grown from a seed. Randomizing reshapes the hills, plants and landmarks of both biomes; this browser remembers yours.'}),
+    make('div', {className: 'pm-actions'}, btn('Randomize terrain', () => { pond.land(''); draw(); }), btn('Save land file', download), btn('Load land file', () => pick.click()), pick),
+    make('div', {className: 'pm-actions'}, name, btn('Keep in browser', save)),
+    ...kept().map(k => make('div', {className: 'pm-actions'}, btn(`${k.name} · ${k.ecosystem.biome}`, () => { pond.restore(k.ecosystem); draw(); }),
+      Object.assign(btn('✕', () => { keep(kept().filter(other => other.name !== k.name)); draw(); }), {ariaLabel: `Forget ${k.name}`}))),
+    said];
+}
+
+// everything else that lives here, by biome: how many, and when and where to look
+const HABITS_OF = {
+  hammerhead: ['Hammerhead', 'open water, ranges at night', 5], blacktip: ['Blacktip', 'shallow reef', 5], white: ['White shark', 'open water', 3],
+  whale: ['Whale shark', 'near the surface', 3], koi: ['Koi', 'slow at night', 8], turtle: ['Turtle', 'surfaces to breathe', 5], manta_ray: ['Manta', 'middle water', 4],
+  school: ['Schooling fish', 'follow the plankton', 14], sucker: ['Sucker fish', 'graze the floor', 6], visitor: ['Passing visitors', 'swimmers and creepers', 2],
+  butterfly: ['Butterflies', 'by day', 12], dragonfly: ['Dragonflies', 'by day', 12], cricket: ['Crickets', 'in the grass, day and night', 12],
+  lizard: ['Lizards', 'by day, in bursts', 12], fairy: ['Fairies', 'after dark', 12],
+  bee: ['Bees', 'by day', 12], snail: ['Snails', 'slow, day and night', 12], bird: ['Birds', 'by day', 12], rabbit: ['Rabbits', 'day and night', 12],
+};
+function ecosystemRows() {
+  const pond = host.pond, groups = pond.meadow() ? [['Meadow life', pond.critters(), pond.critters]]
+    : [['Large', pond.population(), pond.population], ...(pond.above() ? [] : [['Small', pond.small(), pond.small]])];
+  return [make('h4', {textContent: 'Ecosystem'}),
+    ...groups.flatMap(([title, counts, set]) => [make('div', {className: 'sx-note', textContent: title}),
+      ...Object.entries(counts).map(([kind, n]) => stepper(HABITS_OF[kind][0], HABITS_OF[kind][1], n, HABITS_OF[kind][2], v => set(kind, v)))])];
 }
 
 // how it looks (age, size, colour) and whether it swims. Looks are only what is drawn: the hash and record stand
@@ -530,57 +601,81 @@ function stateRows(id, species, level, c) {
     make('small', {className: 'sx-note', textContent: 'Age, size and colour change only how it is drawn. Own is what its hash and growth gave it.'}))];
 }
 
-// water sound, made in the browser: soft filtered noise that swells, with a bubble now and then. Off until asked
-// for, and a browser only lets it start from a click.
-let audio = null, bubbles = 0;
+// sound, made in the browser, off until asked for; a browser only lets it start from a click. A bed of soft
+// filtered noise (water, breeze, stream) and now and then a call (bubble, bird, cricket)
+const SOUNDS = {water: {bed: 340, loud: 0.32, call: 'bubble'}, breeze: {bed: 520, loud: 0.16}, stream: {bed: 1500, loud: 0.12, call: 'bubble', every: 0.15},
+  birds: {bed: 420, loud: 0.07, call: 'bird'}, crickets: {bed: 300, loud: 0.07, call: 'cricket', every: 0.2}};
+let audio = null, calls = 0;
+const meadowSound = () => localStorage.getItem('grotto-meadow-sound') || 'auto';
+// 'auto' is birds by day and crickets after dark, by the light on the land
+const playing = () => {
+  if (!host?.pond.meadow()) return 'water';
+  const chosen = meadowSound(), hour = {sunlit: 12, twilight: 19, midnight: 23}[host.pond.daytime()] ?? new Date().getHours();
+  return chosen !== 'auto' ? chosen : hour >= 7 && hour < 19 ? 'birds' : 'crickets';
+};
+function chirp(kind) {
+  const note = (from, to, at, long, loud) => {
+    const now = audio.currentTime + at, tone = audio.createOscillator(), gain = audio.createGain();
+    tone.frequency.setValueAtTime(from, now);
+    tone.frequency.exponentialRampToValueAtTime(to, now + long * 0.9);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(loud, now + long * 0.2);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + long);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(now);
+    tone.stop(now + long + 0.02);
+  };
+  const pitch = Math.random();
+  if (kind === 'bubble') note(300 + pitch * 500, (300 + pitch * 500) * 2.2, 0, 0.1, 0.014);
+  if (kind === 'bird') for (let i = 0; i < 2 + Math.floor(pitch * 4); i++) note(2200 + pitch * 1400, (2200 + pitch * 1400) * (i % 2 ? 0.75 : 1.3), i * 0.13, 0.09, 0.012);
+  if (kind === 'cricket') for (let i = 0; i < 5; i++) note(4200 + pitch * 300, 4200 + pitch * 300, i * 0.045, 0.03, 0.006);
+}
+function hush() {
+  clearTimeout(calls);
+  audio?.close();
+  audio = null;
+}
 function sound(on) {
   localStorage.setItem('grotto-sound', on ? '1' : '');
-  if (!on) {
-    clearTimeout(bubbles);
-    audio?.close();
-    audio = null;
-    return;
-  }
+  hush();
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (audio || !Ctx) return;
+  if (!on || !Ctx) return;
   audio = new Ctx();
+  const {bed, loud} = SOUNDS[playing()];
   const hiss = audio.createBuffer(1, audio.sampleRate * 4, audio.sampleRate), data = hiss.getChannelData(0);
   for (let i = 0, last = 0; i < data.length; i++) data[i] = last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-  const bed = Object.assign(audio.createBufferSource(), {buffer: hiss, loop: true});
+  const noise = Object.assign(audio.createBufferSource(), {buffer: hiss, loop: true});
   const low = Object.assign(audio.createBiquadFilter(), {type: 'lowpass'});
-  low.frequency.value = 340;
+  low.frequency.value = bed;
   const level = audio.createGain();
   // eases in over six seconds
   level.gain.setValueAtTime(0.0001, audio.currentTime);
-  level.gain.exponentialRampToValueAtTime(0.32, audio.currentTime + 6);
+  level.gain.exponentialRampToValueAtTime(loud, audio.currentTime + 6);
   const swell = audio.createOscillator(), depth = audio.createGain();
   swell.frequency.value = 0.07;
-  depth.gain.value = 0.1;
+  depth.gain.value = loud * 0.3;
   swell.connect(depth).connect(level.gain);
-  bed.connect(low).connect(level).connect(audio.destination);
-  bed.start();
+  noise.connect(low).connect(level).connect(audio.destination);
+  noise.start();
   swell.start();
-  const bubble = () => {
-    if (!audio) return;
-    if (!document.hidden) {
-      const now = audio.currentTime, tone = audio.createOscillator(), gain = audio.createGain(), pitch = 300 + Math.random() * 500;
-      tone.frequency.setValueAtTime(pitch, now);
-      tone.frequency.exponentialRampToValueAtTime(pitch * 2.2, now + 0.09);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.014, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
-      tone.connect(gain).connect(audio.destination);
-      tone.start(now);
-      tone.stop(now + 0.12);
-    }
-    bubbles = setTimeout(bubble, 5000 + Math.random() * 13000);
+  // what calls is asked each time, so dusk changes the birds for crickets without a restart
+  const next = () => {
+    const {call, every = 1} = SOUNDS[playing()];
+    if (call && !document.hidden) chirp(call);
+    calls = setTimeout(next, (3000 + Math.random() * 9000) * every);
   };
-  bubble();
+  next();
+}
+function soundRow(dry) {
+  const on = !!localStorage.getItem('grotto-sound');
+  if (!dry) return choose('Sound', [[false, 'Off'], [true, 'Water']], on, sound);
+  return choose('Sound', [['', 'Off'], ['auto', 'Auto', 'Birds by day, crickets by night'], ['breeze', 'Breeze'], ['birds', 'Birds'], ['crickets', 'Crickets'], ['stream', 'Stream']],
+    on ? meadowSound() : '', kind => { if (kind) localStorage.setItem('grotto-meadow-sound', kind); sound(!!kind); });
 }
 // silent while the tab is out of sight
 document.addEventListener?.('visibilitychange', () => audio?.[document.hidden ? 'suspend' : 'resume']());
 // left on last time: start again at the first click
-if (localStorage.getItem('grotto-sound')) document.addEventListener?.('click', () => { if (localStorage.getItem('grotto-sound')) sound(true); }, {once: true});
+if (localStorage.getItem('grotto-sound')) document.addEventListener?.('click', () => { if (localStorage.getItem('grotto-sound') && !audio) sound(true); }, {once: true});
 
 // the ocean's layers, from the side: light goes as you go down
 const DEPTHS = {sunlit: ['Sunlit', '0 to 200 m'], twilight: ['Twilight', '200 to 1,000 m'], midnight: ['Midnight', '1,000 to 4,000 m']};
@@ -627,8 +722,6 @@ function card(c, r) {
       ...(swaps(r) ? [btn(artName(r), () => swapArt(r))] : [])))];
 }
 
-const RESIDENT_NAMES = {hammerhead: 'Hammer', blacktip: 'Blacktip', white: 'White', whale: 'Whale', koi: 'Koi', turtle: 'Turtle', manta_ray: 'Manta'};
-
 // every creature as a small picture: yours in their twelve places, then the residents
 function tiles() {
   const species = make('select', {className: 'sx-input', ariaLabel: 'Species'}, ...Object.entries(data.dex).filter(([k]) => host.pond.draws(k)).map(([k, v]) => new Option(v.label, k)));
@@ -648,18 +741,15 @@ function tiles() {
     form.scrollIntoView({block: 'nearest'});
     species.focus();
   }));
-  const others = (host.pond.residents?.() ?? []).map(r => tile(portrait({...r, genome: {size: 1}}), r.wild ? WILD[r.wild][0] : data.dex[r.species].label, 'resident', () => openCard(r.id)));
-  return [settings(), freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore', {}); })) : '',
+  const others = (host.pond.meadow() ? [] : host.pond.residents?.() ?? []).map(r => tile(portrait({...r, genome: {size: 1}}), r.wild ? WILD[r.wild][0] : data.dex[r.species].label, 'resident', () => openCard(r.id)));
+  return [freed ? make('p', {role: 'status'}, `${freed} was set free. `, btn('Undo', () => { freed = ''; send('restore', {}); })) : '',
     make('h4', {textContent: `Yours · ${yours.length} of ${data.most}`}),
     make('div', {className: 'pm-tiles'}, ...yours, ...empty),
     form,
     make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
-    ...(host.pond.meadow?.() ? [make('p', {className: 'sx-note', textContent: 'The meadow has its own small life: click one, or tap near it. Your creatures wait in the water.'})] : []),
-    make('h4', {textContent: 'Residents'}),
-    ...(host.pond.population && !host.pond.meadow?.() ? [make('div', {className: 'pm-state'}, ...Object.entries(host.pond.population()).map(([kind, n]) =>
-      choose(RESIDENT_NAMES[kind], [[0, 'None'], [1, '1'], [2, '2'], [3, '3']], n, v => host.pond.population(kind, v))))] : []),
-    make('div', {className: 'pm-tiles'}, ...others),
-    make('p', {className: 'sx-note', textContent: 'Small schooling fish, sucker fish and plankton live here too: click them in the water.'})];
+    ...(host.pond.meadow() ? [make('p', {className: 'sx-note', textContent: 'Your creatures wait in the water.'})] : []),
+    ...ecosystemRows(),
+    make('div', {className: 'pm-tiles'}, ...others)];
 }
 
 function everyone() {
@@ -673,13 +763,13 @@ function everyone() {
 // the drawer's contents; the water behind it is never redrawn
 function draw() {
   const tab = (text, id) => Object.assign(btn(text, () => { view = id; picked = ''; story = null; draw(); }), {ariaPressed: String(view === id)});
-  const row = make('div', {className: 'pm-actions pm-tabs'}, tab('Tank', 'tank'), tab('Dex', 'dex'), ...(host.everyone ? [tab('Everyone', 'all')] : []));
+  const row = make('div', {className: 'pm-actions pm-tabs'}, tab('Life', 'tank'), tab('Place', 'place'), tab('Dex', 'dex'), ...(host.everyone ? [tab('Everyone', 'all')] : []));
   version(row);
   const c = data.creatures.find(x => x.id === picked), r = !c && picked && host.pond.resident?.(picked);
   const tank = view === 'tank', open = tank && (c || r);
   const scrolled = shelf.scrollTop;
   shelf.className = 'pm-shelf' + (tank ? '' : ' wide');
-  shelf.replaceChildren(row, ...(open ? card(c, r) : {tank: tiles, dex, all: everyone}[view]()), tank && !open ? host.extras ?? '' : '');
+  shelf.replaceChildren(row, biomeRow(host.pond), ...(open ? card(c, r) : {tank: tiles, place, dex, all: everyone}[view]()));
   shelf.scrollTop = scrolled;
   label();
 }
@@ -713,12 +803,15 @@ function mount(element, options) {
     watch(learned);
     if (body.classList.contains('shelf')) draw();
     // choices made before they were kept with the creature go up once
-    for (const c of d.creatures) if (!c.art && host.pond.look(c.id) !== 'shade') keepArt(c, host.pond.look(c.id));
+    for (const c of d.creatures) if (!c.art && host.pond.look(c.id) !== host.pond.fishArt?.()) keepArt(c, host.pond.look(c.id));
   }, e => { learned.textContent = 'Could not open your grotto: ' + e.message; });
 }
 
 document.head.append(make('style', {textContent: `
 .pm-glass{position:relative;height:100%;min-height:0;overflow:hidden}
+.pm-count{display:grid;grid-template-columns:1fr auto 2ch auto;gap:.5rem;align-items:center;margin:.2rem 0;text-align:center}
+.pm-count>span{text-align:left}.pm-count small{display:block}
+.pm-count>button{min-width:2.2rem;min-height:2.2rem}
 .pm-glass .pm-tank{height:100%;cursor:pointer;touch-action:manipulation;background:transparent !important}
 .pm-menu{position:absolute;z-index:5;top:max(10px,env(safe-area-inset-top));left:10px;min-height:44px;transition:opacity .6s}
 .pm-menu.idle{opacity:.45}

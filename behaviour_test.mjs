@@ -46,7 +46,7 @@ function pond(seed) {
   };
   // each pond is its own page: the engine keeps the first copy it finds
   delete globalThis.aquarium;
-  new Function(code.replace("window.aquarium ??=", "globalThis.swimmers = () => tank.fish; globalThis.bake = bake; globalThis.sheet = sheet; globalThis.tank = () => tank; globalThis.drawMoon = drawMoon; window.aquarium ??="))();
+  new Function(code.replace("window.aquarium ??=", "globalThis.swimmers = () => tank.fish; globalThis.bake = bake; globalThis.sheet = sheet; globalThis.tank = () => tank; globalThis.drawMoon = drawMoon; globalThis.skyAt = skyAt; window.aquarium ??="))();
   const api = window.aquarium;
   api.set(true);
   return { api, step: n => { for (let i = 0; i < n; i++) tick(); } };
@@ -285,7 +285,20 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   const world = pond(9), { api } = world;
   localStorage.setItem("grotto-pond", "{}");
   api.populate([{ id: "c1", species: "hammerhead", stage: 0 }]);
-  check("from above is open ocean until the pond is picked", api.water() === "ocean" && api.water("pond") === "pond");
+  const school = n => { api.small("school", n); api.above(false); return tank().school.length; };
+  check("the small life can be counted down and up", school(0) === 0 && school(14) === 14);
+  const here = () => api.land(), was = here();
+  check("randomizing the terrain is remembered", api.land("") !== was && here() === api.land() && JSON.parse(localStorage.getItem("grotto-pond")).land === here());
+  api.critters("butterfly", 7); api.meadow(true);
+  check("the meadow holds as many butterflies as asked", tank().meadow.critters.filter(c => c.name === "butterfly").length === 7);
+  const file = JSON.parse(JSON.stringify(api.ecosystem()));
+  api.land("elsewhere"); api.critters("butterfly", 0); api.meadow(false);
+  api.restore({ ecosystem: file });
+  check("an ecosystem file brings the place back", api.land() === file.land && api.meadow() && api.critters().butterfly === 7 && file.picture.length === 30 && file.picture.some(r => r.trim()));
+  let refused = false;
+  try { api.restore({ vivarium: 1, land: "a\nb" }); } catch { refused = true; }
+  check("a file it could not have written is refused", refused && api.land() === file.land);
+  api.meadow(false); api.small("school", 7);
   const drift = n => { api.plankton(n); return swimmers().length && api.plankton(); };
   check("the drift can be turned off and up", drift(0) === 0 && drift(3) === 3);
   const mine = () => swimmers().find(f => f.spec.id === "c1");
@@ -294,6 +307,10 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   api.dress("c1", "stage", null); api.dress("c1", "size", null); api.dress("c1", "colour", null);
   check("and given back", mine().stage === 0 && mine().spec.fit === undefined && !localStorage.getItem("grotto-dress").includes("c1"));
   api.above(false);
+  api.fishArt("moss");
+  const glyphs = () => bake({ id: "m1", species: "hammerhead", stage: 3 }, 3, "s1", 1).cells.map(c => c[2]).join("");
+  check("textured fish wear the meadow's leaves", api.look("m1") === "moss" && glyphs().includes("&") && glyphs().includes("%"));
+  api.fishArt("shade");
   check("from the side, sharks, koi, turtles and mantas are shaded", ["hammerhead", "koi", "turtle", "manta_ray"].every(s => api.looks(s, 2)[0] === "shade") && api.look("c1") === "shade");
   const sizes = [["hammerhead", 3], ["koi", 4], ["turtle", 3], ["manta_ray", 2], ["whale", 0]].map(([species, stage]) => bake({ id: "s" + species, species, stage }, stage, "s1", 1));
   const swimming = [["koi", 1], ["turtle", 1], ["manta_ray", 1], ["frog", 1], ["frog", 2], ["frog", 3], ["jellyfish", 2], ["jellyfish", 3]];
@@ -326,7 +343,7 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   };
   const a = look("one"), land = a.land;
   check("the meadow has its own small life", a.found.size > 1 && [...a.found].every(id => id.startsWith("wild:")) && swimmers().length === 0);
-  check("its animals say where they are from", a.api.resident([...a.found][0]).home === "meadow");
+  check("its animals say where they are from", a.api.resident([...a.found].find(id => id !== "wild:moon")).home === "meadow");
   check("the same record grows the same meadow", look("one").land === land);
   check("another record grows another", look("two").land !== land);
   const back = look("one").api;
@@ -346,6 +363,13 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   const full = lit(0.5), quarter = lit(0.25);
   check("a new moon is dark and a full one whole", lit(0).length <= 4 && full.length > 100);
   check("a first quarter is lit on the right", quarter.length < full.length * 0.6 && quarter.every(x => x >= 0) && lit(0.75).every(x => x <= 0));
+}
+// the sky tells the time by position: up on the left, highest in the middle, down on the right
+{
+  pond(13);
+  const [rise, noon, set, night] = [7, 13, 18.9, 23].map(h => skyAt(h));
+  check("the sun crosses the sky with the day", rise.sun && rise.across === 0 && noon.up > 0.99 && set.across > 0.9 && set.up < 0.1);
+  check("the moon takes the night", !night.sun && night.across > 0.3 && night.across < 0.4 && !skyAt(3).sun);
 }
 // visitors: every one of them gets a turn, and none appears or turns in plain view
 for (const [layer, expect] of [["sunlit", 14], ["twilight", 5]]) {
@@ -489,7 +513,7 @@ for (const [layer, expect] of [["sunlit", 14], ["twilight", 5]]) {
   check("a jellyfish takes no notice of a tap", JSON.stringify(calm) === JSON.stringify(tapped));
   for (const species of ["turtle", "frog"]) {
     const path = track(one(species), 260);
-    const up = path.findIndex(p => p.doing === "breathe" && p.y < 110);
+    const up = path.findIndex(p => p.doing === "breathe" && p.y < tank().top + 90);
     check(`a ${species} comes up for air and goes back down`, up > 0 && path.slice(up).some(p => p.y > 300));
   }
   const noon = species => travelled(track(one(species, { temperament: "curious" }), 60, 12));

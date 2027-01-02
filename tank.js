@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.17'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.18'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -183,26 +183,45 @@ const choices = () => (chosen ||= JSON.parse(localStorage.getItem(LOOK) || '{}')
 function look(id, name) {
   if (name !== undefined) {
     const all = choices();
-    if (name === 'shade') delete all[id]; else all[id] = name;
+    if (name === fishArt()) delete all[id]; else all[id] = name;
     localStorage.setItem(LOOK, JSON.stringify(all));
     baked.clear();
     build();
   }
   const saved = choices()[id];
-  return saved === 1 ? 'classic' : saved ?? 'shade';
+  return saved === 1 ? 'classic' : saved ?? fishArt();
+}
+// how fish are drawn unless one has its own choice: 'shade', or 'moss', the meadow's texture
+function fishArt(next) {
+  if (next !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), art: next}));
+    baked.clear();
+    build();
+  }
+  return settings().art === 'moss' ? 'moss' : 'shade';
+}
+// the shaded drawing in the meadow's leaves: dense at the heart, loose at the edge, lit from above and dappled
+function textured({cells, ...art}) {
+  const top = art.height * 0.45;
+  return {...art, cells: cells.map(([x, y, ch, ink, bg]) => {
+    const tone = RAMP.indexOf(ch);
+    if (!ink || tone < 0 || ch === ' ') return [x, y, ch, ink, bg];
+    const dapple = (x * 5 + y * 3) % 7 === 0, glyph = '::%%&'[Math.min(4, Math.max(0, Math.floor((tone / RAMP.length) * 5) + (dapple ? 1 : 0)))];
+    return [x, y, glyph, y < top ? mix(ink, '#f4f6c0', dapple ? 0.4 : 0.2) : dapple ? mix(ink, '#3f7466', 0.25) : ink, bg];
+  })};
 }
 // a creature that brings its own choice (a host that keeps it for you) wins over this browser's
 function learn(spec) {
   if (!spec.art || spec.art === look(spec.id)) return;
   const all = choices();
-  if (spec.art === 'shade') delete all[spec.id]; else all[spec.id] = spec.art;
+  if (spec.art === fishArt()) delete all[spec.id]; else all[spec.id] = spec.art;
   localStorage.setItem(LOOK, JSON.stringify(all));
   baked.clear();
 }
 // Realistic frames: below a young adult the cells are too few to read, so those wear the line drawing
 const realOf = (species, stage) => REAL.art[`${species}.${stage}`];
 // the arts a species has at a life stage
-const looksFor = (species, stage) => [...(sideAt(species, stage) ? ['shade'] : []), 'line', ...(sheet[`${species}~.${stage}`] ? ['classic'] : []), ...(overAt(species, stage) ? ['over'] : []), ...(species === 'hammerhead' ? ['real'] : []), ...(species === 'whale' ? ['stars'] : [])];
+const looksFor = (species, stage) => [...(sideAt(species, stage) ? ['shade', 'moss'] : []), 'line', ...(sheet[`${species}~.${stage}`] ? ['classic'] : []), ...(overAt(species, stage) ? ['over'] : []), ...(species === 'hammerhead' ? ['real'] : []), ...(species === 'whale' ? ['stars'] : [])];
 
 // a Classic drawing has one pose: its tail end a row up or down makes the beat
 function wag(rows, lift) {
@@ -494,12 +513,13 @@ const baked = new Map();
 // cells: [column, row, char, colour]; a blank inside the outline hides what is behind it (colour null)
 function bake(spec, stage, frame, face) {
   const art = looksFor(spec.species, stage).includes(look(spec.id)) ? look(spec.id) : 'line';
-  if (art === 'shade' || art === 'stars') {
+  if (art === 'moss' || art === 'shade' || art === 'stars') {
     const up = spec.species === 'jellyfish' && tank?.pond; // seen from above it is a disc
     const key = [art, up, spec.id, stage, frame, face, spec.variety, spec.skin, spec.fit, JSON.stringify(spec.genome)].join('|');
     if (!baked.has(key)) {
       if (baked.size > 600) baked.clear();
-      baked.set(key, up ? jelly(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, true) : profile(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, face, {t0: 0.72, t1: 0.5}[frame] ?? 1, art === 'stars'));
+      const drawn = up ? jelly(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, true) : profile(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, face, {t0: 0.72, t1: 0.5}[frame] ?? 1, art === 'stars');
+      baked.set(key, art === 'moss' ? textured(drawn) : drawn);
     }
     return baked.get(key);
   }
@@ -614,7 +634,6 @@ function settings() {
 
 const WATER = {dark: ['#0f4f63', '#08304a', '#051a2a'], light: ['#e4f4f6', '#cbe6ec', '#b4d4dd'],
   twilight: ['#0a2c48', '#061a2e', '#030d19'], midnight: ['#050d18', '#03070f', '#010308'],
-  pondDark: ['#0d3b40', '#0a3038', '#07222c'], pondLight: ['#d9eee6', '#cbe4dc', '#bcd8d2'],
   seaDark: ['#0b3a5e', '#072c4c', '#041c36'], seaLight: ['#d6ebf8', '#c3def1', '#aecfe8'],
   'meadow-day': HEAVEN.day, 'meadow-dusk': HEAVEN.dusk, 'meadow-night': HEAVEN.night};
 
@@ -668,46 +687,12 @@ function screen(cols, rows) {
   };
 }
 
-// the sea's set pieces, left to right: weed and wreckage, a gravel bed, a reef, then the grotto with its arch.
-// [piece, how far across, colour, colour of its top rows]
-const SET = [
-  ['kelp', 0.04, '#3f8a4a'], ['kelp', 0.11, '#3f8a4a'], ['driftwood', 0.16, '#8f8a6a'],
-  ['gravel-band', 0.27, '#8f9486'], ['boulder-stack', 0.35, '#6fa6a2'],
-  ['coral-fan', 0.47, '#d9703c'], ['coral-branch', 0.54, '#d87aa8'], ['coral-tube', 0.61, '#cda83c'],
-  ['arch', 0.72, '#7d8a86', '#6f9a4a'], ['amphora', 0.84, '#b0683c'], ['rock-column', 0.9, '#6a7a92', '#8a9a5a'],
-];
+// the sea floor, grown from your seed; `cover` is the arch, where the shy ones go
 function scenery(cols, rows, plain) {
-  const rnd = seeded('land' + landSeed()), roll = rnd() * 60;
-  const far = [], near = [], plants = [];
-  const floor = rows - 2;
-  for (let x = 0; x < cols; x++) {
-    // packed sand: heavy at the bottom, loose grains and the odd pebble on top, rising in low dunes
-    const dune = Math.sin(x / 9) + 0.6 * Math.sin(x / 3.7) > 0.5;
-    near.push([x, rows - 1, '%#%#*'[Math.floor(rnd() * 5)], '#7d6a48']);
-    near.push([x, floor, '#*=+%:'[Math.floor(rnd() * 6)], '#9c8558']);
-    if (dune || rnd() < 0.35) near.push([x, floor - 1, rnd() < 0.04 ? 'o' : dune ? ':=-+'[Math.floor(rnd() * 4)] : ".,_-"[Math.floor(rnd() * 4)], '#bda272']);
-    // two ranges of far hills, soft all the way down
-    for (const [tall, swell, ink] of [[0.16, 23, '#24566a'], [0.08, 11, '#2f7280']]) {
-      const hill = Math.round(rows * tall * (1 + 0.6 * Math.sin(x / swell + tall * 40 + roll) + 0.3 * Math.sin(x / (swell / 3) + roll * 3)));
-      for (let y = floor - hill; y < floor; y++) {
-        const depth = y - (floor - hill);
-        if (depth < 2 || (x + 2 * y) % 3 === 0) far.push([x, y, depth === 0 ? '.' : depth < 3 ? ':' : ';', ink]);
-      }
-    }
-  }
-  if (plain) return {far: [], near, plants, pieces: [], cover: {x: 0.5, y: 0.9}};
-  // each stands on the floor, nudged by the day; a narrow screen keeps the arch alone
-  const pieces = (cols < 80 ? SET.filter(([name]) => name === 'arch') : SET).map(([name, across, ink, top]) => {
-    const art = LAND[name], wide = Math.max(...art[0].map(r => r.length));
-    const x = Math.max(0, Math.min(cols - wide, Math.round(cols * across) + Math.floor(rnd() * 5) - 2));
-    return {name, art, wide, x, y: floor - art[0].length + 1, ink, top, phase: rnd() * 6};
-  });
-  for (let x = 2; x < cols; x += 14 + Math.floor(rnd() * 20))
-    if (!pieces.some(p => x > p.x - 3 && x < p.x + p.wide + 2))
-      plants.push({x, tall: 2 + Math.floor(rnd() * Math.max(2, rows * 0.09)), pair: ['()', '{}', '/\\', 'Y|'][Math.floor(rnd() * 4)],
-        ink: ['#5fae6e', '#9db35a', '#3f9a8a'][Math.floor(rnd() * 3)], phase: rnd() * 6.3});
-  const arch = pieces.find(p => p.name === 'arch');
-  return {far, near, plants, pieces, cover: {x: (arch.x + arch.wide / 2) / cols, y: (floor - 3) / rows}};
+  const land = terrain(cols, rows, landSeed(), 'sea');
+  if (plain) Object.assign(land, {hills: [], trees: [], props: []});
+  const arch = land.props.find(p => p.name === 'arch');
+  return {...land, cover: arch ? {x: (arch.x + 6) / cols, y: (land.ground - 2) / rows} : {x: 0.5, y: 0.9}};
 }
 
 function newSwimmer(spec, W, H, i, n) {
@@ -768,14 +753,14 @@ function makeTank(width, height, cw, light) {
     const tints = Object.fromEntries(Object.keys(HEAVEN).map(k => [k, tinter(false, 'meadow-' + k)]));
     const cols = Math.ceil(width / cw), rows = Math.ceil(height / ROW);
     return makeMeadow({width, height, cw, light: false, cols, rows, grid: screen(cols, rows), tints,
-      fish: [], eggs: [], visits: [], school: [], plankton: [], bubbles: [], time: 0, hour: clockHour(), splash: null, ripples: []}, landSeed(), settings().plankton ?? 2);
+      fish: [], eggs: [], visits: [], school: [], plankton: [], bubbles: [], time: 0, fixed: HOURS[settings().time], hour: HOURS[settings().time] ?? clockHour(), splash: null, ripples: []},
+      landSeed(), settings().plankton ?? 2, settings().critters ?? {});
   }
   const land = scenery(cols, rows, off.includes('Scenery'));
   // nobody's own creatures: a small cast, and a grown hammerhead that simply lives here
   const list = custom?.map(dressed).filter(c => c.species in ROOTED || SPECIES.some(k => k.key === c.species))
     ?? ['koi', 'koi', 'koi', 'jellyfish'].map((species, i) => ({id: 'pond' + i, species}));
   const pond = !!settings().above; // seen from above
-  const lily = pond && settings().water === 'pond'; // open ocean unless the lily pond is picked
   // nobody's own; how many of each is the viewer's choice, and a narrow screen starts with none
   const resident = Object.entries(population(undefined, undefined, width)).flatMap(([species, n]) => {
     const [id, stage] = RESIDENTS[species];
@@ -801,9 +786,9 @@ function makeTank(width, height, cw, light) {
   const eggs = resting.map((spec, i) => ({spec, stage: stageOf(spec), x: width * (0.08 + (0.84 * (i + 0.2 + 0.6 * seeded(spec.id)())) / resting.length)}));
   const rnd = seeded('life');
   return {
-    width, height, cw, light, cols, rows, land, pond, lily, depth, fish, eggs, visits: pond ? [] : visits(depth, width), time: 0, hour: clockHour(), splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
+    width, height, cw, light, cols, rows, land, pond, top: pond || depth ? ROW * 2 : skyRows(rows) * ROW, depth, fish, eggs, visits: pond ? [] : visits(depth, width).slice(0, small().visitor), suckers: small().sucker, time: 0, hour: clockHour(), splash: null, ripples: [], tint: tinter(light, depth), grid: screen(cols, rows),
     // small life that is nobody's: a school, drifting plankton, bubbles
-    school: Array.from({length: width < 700 ? 4 : 7}, (_, i) => ({x: width * 0.3 + rnd() * 90, y: height * 0.3 + rnd() * 50, vx: 20, vy: 0, speed: 20 + rnd() * 14, ink: ['#b9d2e0', '#f2c14e', '#ef7f8f'][i % 3]})),
+    school: Array.from({length: Math.round(small().school * (width < 700 ? 0.6 : 1))}, (_, i) => ({x: width * 0.3 + rnd() * 90, y: height * 0.3 + rnd() * 50, vx: 20, vy: 0, speed: 20 + rnd() * 14, ink: ['#b9d2e0', '#f2c14e', '#ef7f8f'][i % 3]})),
     // how much drifts is the viewer's choice: none, few, some or lots
     plankton: Array.from({length: Math.round(Math.min(60, (width * height) / 18000) * [0, 0.35, 1, 2.5][settings().plankton ?? 2])}, () => ({x: rnd() * width, y: rnd() * height, phase: rnd() * 6.3, ch: ".'*+:"[Math.floor(rnd() * 5)]})),
     bubbles: Array.from({length: width < 700 ? 10 : 24}, (_, i) => ({vent: width * [0.12, 0.47, 0.83][i % 3], y: rnd() * height, speed: 18 + rnd() * 24, phase: rnd() * 6.3})),
@@ -841,7 +826,7 @@ function mind(t, f) {
     const [every, trip] = AIR[kind], at = part(time / every + seed) * every;
     if (at < trip) {
       if (f.doing !== 'breathe') [f.home, f.gulped] = [{x, y}, false];
-      return {goal: {x: x + f.face * 120, y: 0}, pace: 1.3, doing: 'breathe', own: true, climb: 2.2};
+      return {goal: {x: x + f.face * 120, y: t.top - ROW * 2}, pace: 1.3, doing: 'breathe', own: true, climb: 2.2};
     }
     if (f.home && at < trip * 2) return {goal: f.home, pace: 1, doing: 'swim', own: true, climb: 1.8};
   }
@@ -992,9 +977,9 @@ function swim(t, f, dt) {
   const rise = Math.max(8, speed * (climb ?? 0.35));
   f.vy += (clamp((goal.y - f.y) * 0.2 + aside * 16, -rise, rise) - f.vy) * Math.min(1, dt * 1.2);
   f.x = clamp(f.x + f.vx * dt, halfW, Math.max(halfW, W - halfW));
-  f.y = clamp(f.y + f.vy * dt, ROW * 2 + halfH, Math.max(ROW * 2 + halfH, H - ROW * 2 - halfH));
-  if (doing === 'breathe' && !f.gulped && f.y < ROW * 4 + halfH) {
-    t.ripples.push({x: f.x, y: ROW, age: 0});
+  f.y = clamp(f.y + f.vy * dt, t.top + halfH, Math.max(t.top + halfH, H - ROW * 2 - halfH));
+  if (doing === 'breathe' && !f.gulped && f.y < t.top + ROW * 2 + halfH) {
+    t.ripples.push({x: f.x, y: t.top, age: 0});
     f.gulped = true;
   }
   // the tail beats faster the faster it goes
@@ -1013,7 +998,7 @@ function step(t, dt) {
   for (const p of t.plankton) {
     p.x += (Math.sin(time * 0.7 + p.phase) * 5) * dt;
     p.y += (Math.cos(time * 0.5 + p.phase) * 3 - 1) * dt;
-    if (p.y < ROW * 2) p.y = H - ROW * 3;
+    if (p.y < t.top) p.y = H - ROW * 3;
   }
   const cx = t.school.reduce((n, e) => n + e.x, 0) / t.school.length, cy = t.school.reduce((n, e) => n + e.y, 0) / t.school.length;
   for (const e of t.school) {
@@ -1031,7 +1016,7 @@ function step(t, dt) {
     e.vy += (((ty - e.y) / d) * e.speed * 0.5 - e.vy) * dt * 1.5;
     if (e.x < 24 || e.x > W - 40) e.vx = Math.abs(e.vx) * (e.x < 24 ? 1 : -1);
     e.x = clamp(e.x + e.vx * dt, 5, W - 24);
-    e.y = clamp(e.y + e.vy * dt, ROW * 2, H - ROW * 4);
+    e.y = clamp(e.y + e.vy * dt, t.top + ROW, H - ROW * 4);
   }
   for (const b of t.bubbles) {
     b.y -= b.speed * dt;
@@ -1068,7 +1053,7 @@ function put(t, {art, left, top, lift}, far) {
 }
 
 // where the two sucker fish are on the grid
-const suckers = t => [0.3, 0.75].map((at, i) => ({x: Math.round(t.cols * (at + Math.sin(t.time * 0.02 + i * 3) * 0.12)), y: t.rows - 3, way: Math.cos(t.time * 0.02 + i * 3) >= 0}));
+const suckers = t => [0.3, 0.75, 0.15, 0.88, 0.52, 0.64].slice(0, t.suckers ?? 2).map((at, i) => ({x: Math.round(t.cols * (at + Math.sin(t.time * 0.02 + i * 3) * 0.12)), y: t.rows - 3, way: Math.cos(t.time * 0.02 + i * 3) >= 0}));
 
 // the ocean floor seen from above: coral heads and rock round the edges, clear water in the middle
 // [across, down, half width, half height, colour, coral or rock]
@@ -1087,75 +1072,52 @@ function reefBed(t) {
   });
 }
 
-// lily pads on the pond, each with its notch: [across, down, size]
-const PADS_AT = [[0.1, 0.16, 2], [0.86, 0.22, 1], [0.78, 0.8, 2], [0.18, 0.74, 1]];
-// solid leaves: a shaded disc with a wedge cut out on the right
-function lilies(t) {
-  for (const [ax, ay, size] of PADS_AT) {
-    const rx = size * 5, ry = size * 2 + 0.5, cx = Math.round(t.cols * ax), cy = Math.round(t.rows * ay);
-    for (let y = -Math.floor(ry); y <= ry; y++) for (let x = -rx; x <= rx; x++) {
-      const u = x / rx, v = y / ry, d = u * u + v * v;
-      if (d > 1.05 || (u > 0 && Math.abs(v) < u * 0.35)) continue;
-      t.grid.put(cx + x, cy + y, d < 0.08 ? '+' : d < 0.65 ? '#' : ':', t.tint(d < 0.65 ? '#4f9a58' : '#7fcf83', 0.05));
-    }
-  }
-}
-
 function compose(t) {
   if (t.meadow) return composeMeadow(t);
   const {grid, cols, rows, time, tint, land, light} = t;
   grid.clear();
   const night = !light && day(t.hour) < 0.5;
-  // light falling from the surface, fading with depth
-  if (!light && !t.pond && !t.depth)
+  const surface = Math.round(t.top / ROW); // rows of air above the water, none from above or in the deep
+  const mx = surface && cols > 40 ? drawSeaSky(t, surface) : Math.round(cols * 0.8);
+  if (!surface) t.moon = null;
+  // light falling from the surface, fading with depth; by night it is the moon's, and thins with it
+  if (!light && !t.pond && !t.depth) {
     for (let n = 0; n < 5; n++) {
-      const top = cols * (n + 0.3) / 5 + Math.sin(time * 0.2 + n * 2.1) * 5;
-      for (let y = 2; y < rows * 0.7; y++)
-        if ((y + n) % 2 === 0 || y < rows * 0.25)
-          grid.put(Math.round(top - y * 0.45), y, y < rows * 0.25 ? ':' : '.', tint('#8fe0ee', Math.min(0.92, (y < rows * 0.25 ? 0.55 : y < rows * 0.45 ? 0.7 : 0.82) + (night ? 0.3 * (1 - moonlight()) : 0))));
+      const top = cols * (n + 0.3) / 5 + Math.sin(time * 0.2 + n * 2.1) * 5, slant = (0.5 - skyAt(t.hour).across) * 1.4; // the beams lean with the light
+      for (let y = surface + 2; y < rows * 0.7; y++)
+        if ((y + n) % 2 === 0 || y < rows * 0.3)
+          grid.put(Math.round(top + (y - surface) * slant), y, y < rows * 0.3 ? ':' : '.', tint(night ? '#b8c8ff' : '#8fe0ee', Math.min(0.92, (y < rows * 0.3 ? 0.55 : y < rows * 0.5 ? 0.7 : 0.82) + (night ? 0.3 * (1 - moonlight()) : 0))));
     }
-  // the moon: seen up through the surface from the side, lying on it from above
-  if (cols > 40) {
-    if (t.pond) drawMoon(grid, tint, Math.round(cols * 0.8), Math.round(rows * 0.2), 4, night ? 0.15 : 0.6, time);
-    else drawMoon(grid, tint, Math.round(cols * 0.82), 7, 4, t.depth ? 0.5 : night ? 0.05 : 0.5, time);
+    drawGlade(t, mx, surface);
   }
-  if (!t.pond) {
-    // far things drift a little against the near ones
-    const drift = Math.round(Math.sin(time * 0.05) * 3);
-    for (const [x, y, ch, ink] of land.far) grid.put(x + drift, y, ch, tint(ink, 0.45));
-    for (let x = 0; !t.depth && x < cols; x++) {
-      // a long swell with a short chop on it; crests stand a row higher and catch the light
-      const wave = 0.7 * Math.sin(x * 0.17 - time * 1.1) + 0.3 * Math.sin(x * 0.41 + time * 0.9);
-      grid.put(x, wave > 0.35 ? 0 : 1, wave > 0.7 ? '~' : wave > -0.3 ? '-' : '_', tint('#bff2fa', wave > 0.7 ? 0 : 0.45));
-      if (wave > 0.85 && (x + Math.floor(time * 3)) % 9 === 0) grid.put(x, 1, "*", tint('#ffffff', 0.2));
-    }
+  // from above the moon lies on the water, broken into bands
+  if (t.pond && night && cols > 40) {
+    const orb = skyAt(t.hour);
+    t.moon = {x: Math.round(cols * (0.1 + 0.8 * orb.across)), y: Math.round(rows * (0.35 - 0.2 * orb.up)), r: 4};
+    drawMoon(grid, tint, t.moon.x, t.moon.y, 4, 0.25, time, true);
   }
+  // in the twilight only a trace of it comes down; at midnight none does
+  if (t.depth === 'twilight' && night) for (let x = -8; x <= 8; x++) grid.put(mx + x, 1 + Math.abs(x) % 3, '.', tint('#dfeaff', 0.75 + 0.15 * (1 - moonlight())));
   if (!t.pond) {
-    for (const b of t.bubbles)
-      grid.put(Math.round((b.vent + Math.sin(time * 2 + b.phase) * 6) / t.cw), Math.round(b.y / ROW), '.oO'[Math.floor(b.phase) % 3], tint('#c8f4ff', 0.35));
-    for (const [x, y, ch, ink] of land.near) grid.put(x, y, ch, tint(ink, 0.2));
     // dimmer in twilight; at midnight near-silhouettes with a few slow glints
-    const dim = t.depth === 'midnight' ? 0.62 : t.depth ? 0.35 : 0.12;
-    for (const p of land.pieces) {
-      const rows_ = p.art[Math.floor(time * 1.2 + p.phase) % p.art.length];
-      rows_.forEach((row, y) => [...row].forEach((ch, x) => {
-        if (ch === ' ') return;
-        const glint = t.depth === 'midnight' && (x * 7 + y * 13 + Math.floor(time * 0.5)) % 29 === 0;
-        grid.put(p.x + x, p.y + y, ch, glint ? '#8ff6e8' : tint(p.top && y < rows_.length * 0.3 ? p.top : p.ink, dim));
-      }));
-    }
+    const dim = t.depth === 'midnight' ? 0.62 : t.depth ? 0.35 : 0.06;
+    drawTerrain(land, cols, time, (x, y, ch, ink, far) => {
+      const glint = t.depth === 'midnight' && (x * 7 + y * 13 + Math.floor(time * 0.5)) % 97 === 0;
+      if (y > surface) grid.put(x, y, ch, glint ? '#8ff6e8' : tint(ink, Math.min(0.85, far + dim)));
+    }, Math.round(Math.sin(time * 0.05) * 2));
     // coral polyps come out after dark
-    for (const p of land.pieces) if (p.name.startsWith('coral') && day(t.hour) < 0.5)
-      [...p.art[0][0]].forEach((ch, x) => x % 2 === 0 && grid.put(p.x + x, p.y - 1, Math.sin(time * 1.5 + x) > 0 ? '*' : '+', tint('#ffc9e0', 0.15)));
-    for (const p of land.plants)
-      for (let i = 0; i < p.tall; i++) {
-        const lean = Math.round(Math.sin(time * 0.9 + p.phase + i * 0.4) * i * 0.18);
-        grid.put(p.x + lean, rows - 2 - i, p.pair[(i + Math.floor(time * 0.8 + p.phase)) & 1], tint(p.ink, 0.2));
-      }
+    if (day(t.hour) < 0.5) for (const coral of land.trees) coral.leaves.forEach(([x, y], i) => i % 7 === 0 && grid.put(x, y - 1, Math.sin(time * 1.5 + x) > 0 ? '*' : '+', tint('#ffc9e0', 0.15)));
+    // the waterline: a long swell with a short chop on it; crests stand a row higher and catch the light
+    for (let x = 0; surface && x < cols; x++) {
+      const wave = 0.7 * Math.sin(x * 0.17 - time * 1.1) + 0.3 * Math.sin(x * 0.41 + time * 0.9), silver = night && Math.abs(x - mx) < 10 * moonlight();
+      grid.put(x, surface + (wave > 0.35 ? -1 : 0), wave > 0.7 ? '~' : wave > -0.3 ? '-' : '_', tint(silver ? '#f4f1d8' : '#bff2fa', wave > 0.7 || silver ? 0 : 0.45));
+    }
+    for (const b of t.bubbles)
+      if (b.y > t.top + ROW) grid.put(Math.round((b.vent + Math.sin(time * 2 + b.phase) * 6) / t.cw), Math.round(b.y / ROW), '.oO'[Math.floor(b.phase) % 3], tint('#c8f4ff', 0.35));
   }
   for (const p of t.plankton) {
     const glows = t.depth ? p.phase < (t.depth === 'midnight' ? 4 : 2.5) : night && p.phase < 2.5;
-    grid.put(Math.round(p.x / t.cw), Math.round(p.y / ROW), p.ch, glows ? '#7ff6e8' : tint('#9fc4c8', 0.45));
+    if (p.y > t.top) grid.put(Math.round(p.x / t.cw), Math.round(p.y / ROW), p.ch, glows ? '#7ff6e8' : tint('#9fc4c8', 0.45));
   }
   if (!t.pond) {
     // sucker fish graze along the floor: crawl, stop, crawl
@@ -1165,7 +1127,7 @@ function compose(t) {
   for (const v of t.visits) drawVisitor(t, v);
   // the far ones first
   const near = [...t.fish].sort((a, b) => b.z - a.z);
-  if (t.pond && !t.lily) reefBed(t);
+  if (t.pond) reefBed(t);
   // seen from above, each fish casts a soft shadow on the bed
   if (t.pond) for (const f of near) {
     const {art, left, top, lift} = pose(t, f);
@@ -1180,7 +1142,6 @@ function compose(t) {
     grid.put(left + art.width + 1, mid, ']', tint('#ffe58a', 0));
   }
   for (const e of t.eggs) put(t, stillPose(t, e), 0.05);
-  if (t.lily) lilies(t);
   // a tap: a small ring of characters, widening as it fades
   for (const r of t.ripples) {
     const x = Math.round(r.x / t.cw), y = Math.round(r.y / ROW), wide = 1 + Math.floor(r.age * 4);
@@ -1196,9 +1157,15 @@ function draw() {
   const dpr = scale() * tank.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const water = ctx.createLinearGradient(0, 0, 0, tank.height);
-  WATER[tank.meadow ? 'meadow-' + skyKey(tank) : tank.pond ? (tank.lily ? 'pond' : 'sea') + (tank.light ? 'Light' : 'Dark') : tank.depth || (tank.light ? 'light' : 'dark')].forEach((c, i) => water.addColorStop(i / 2, c));
+  WATER[tank.meadow ? 'meadow-' + skyKey(tank) : tank.pond ? (tank.light ? 'seaLight' : 'seaDark') : tank.depth || (tank.light ? 'light' : 'dark')].forEach((c, i) => water.addColorStop(i / 2, c));
   ctx.fillStyle = water;
   ctx.fillRect(0, 0, tank.width, tank.height);
+  if (!tank.meadow && !tank.pond && !tank.depth) { // the air above the waterline
+    const air = ctx.createLinearGradient(0, 0, 0, tank.top);
+    HEAVEN[skyKey(tank)].forEach((c, i) => air.addColorStop(i / 2, c));
+    ctx.fillStyle = air;
+    ctx.fillRect(0, 0, tank.width, tank.top);
+  }
   compose(tank);
   ctx.font = FONT;
   ctx.textAlign = 'left';
@@ -1338,7 +1305,8 @@ function at(clientX, clientY) {
   const p = local(clientX, clientY);
   if (!p || !custom) return null;
   const x = Math.floor(p.x / tank.cw), y = Math.floor(p.y / ROW);
-  if (tank.meadow) return meadowAt(tank, x, y);
+  const moonHit = tank.moon && Math.abs(x - tank.moon.x) <= tank.moon.r * 2 && Math.abs(y - tank.moon.y) <= tank.moon.r ? 'wild:moon' : null;
+  if (tank.meadow) return meadowAt(tank, x, y) ?? moonHit;
   const under = (spot, id) => {
     const col = x - spot.left, row = y - spot.top - spot.lift(col);
     // a cell of grace round the outline, so small ones can be caught
@@ -1359,7 +1327,7 @@ function at(clientX, clientY) {
   if (!tank.pond && tank.school.some(e => near(Math.round(e.x / tank.cw) - 1, Math.round(e.y / ROW), 3))) return 'wild:school';
   if (!tank.pond && suckers(tank).some(s => near(s.x, s.y, 6))) return 'wild:sucker';
   if (tank.plankton.some(e => near(Math.round(e.x / tank.cw), Math.round(e.y / ROW), 1))) return 'wild:plankton';
-  return null;
+  return moonHit;
 }
 
 // mark one creature while its watcher looks at it; null lets go
@@ -1430,7 +1398,8 @@ const colours = species => species === 'koi' ? BREEDS.map(k => [k, k])
 // who lives here besides your own: [id, stage, how many unless told otherwise]. 'resident' is the brown hammerhead
 const RESIDENTS = {hammerhead: ['resident', 2, 1], blacktip: ['blacktip', 0, 1], white: ['white', 0, 1], whale: ['whale', 0, 1],
   koi: ['resident-koi', 4, 0], turtle: ['resident-turtle', 3, 0], manta_ray: ['resident-manta', 2, 0]};
-// how many of each kind live here, up to three; with a kind and a number, sets it
+const MOST_OF = {hammerhead: 5, blacktip: 5, white: 3, whale: 3, koi: 8, turtle: 5, manta_ray: 4};
+// how many of each kind live here; with a kind and a number, sets it
 function population(species, n, width = window.innerWidth) {
   if (species !== undefined) {
     localStorage.setItem(SAVED, JSON.stringify({...settings(), residents: {...settings().residents, [species]: n}}));
@@ -1456,15 +1425,57 @@ function landSeed() {
   localStorage.setItem(SAVED, JSON.stringify({...settings(), land: seed}));
   return seed;
 }
-// what lies under the view from above: 'ocean' or 'pond'
-function water(next) {
-  if (next !== undefined) {
-    localStorage.setItem(SAVED, JSON.stringify({...settings(), water: next}));
-    build();
-  }
-  return settings().water ?? 'ocean';
+// ── the place as data: counts, light, land and the file that holds them ──
+const HOURS = {sunlit: 12, twilight: 19, midnight: 23}; // the meadow's fixed lights; unset follows the clock
+const SMALL = {school: [7, 14], sucker: [2, 6], visitor: [2, 2]}; // [usual, most]
+const store = next => {
+  localStorage.setItem(SAVED, JSON.stringify({...settings(), ...next}));
+  build();
+};
+// how much small life the sea holds; with a kind and a number, sets it
+function small(kind, n) {
+  if (kind !== undefined) store({small: {...settings().small, [kind]: n}});
+  return Object.fromEntries(Object.entries(SMALL).map(([k, [usual]]) => [k, settings().small?.[k] ?? usual]));
 }
-// which ocean layer the side view shows
+// how many of each meadow animal are about; with a kind and a number, sets it
+function critters(name, n) {
+  if (name !== undefined) store({critters: {...settings().critters, [name]: n}});
+  return Object.fromEntries(WILDLIFE.map(([k, least]) => [k, settings().critters?.[k] ?? tank?.meadow?.critters.filter(c => c.name === k).length ?? least]));
+}
+// the meadow's light: 'sunlit', 'twilight', 'midnight', or null for the clock
+function daytime(next) {
+  if (next !== undefined) store({time: next});
+  return settings().time ?? null;
+}
+// the land grows from one seed; give one to change it, or '' for a new one
+function land(next) {
+  if (next !== undefined) store({land: next || Math.random().toString(36).slice(2, 10)});
+  return landSeed();
+}
+// everything about the place that is the viewer's, in plain text; the picture is for reading without this app
+function ecosystem() {
+  const s = settings(), biome = s.meadow ? 'meadow' : 'ocean', cols = 100, rows = 30;
+  const art = Array.from({length: rows}, () => Array(cols).fill(' '));
+  drawTerrain(terrain(cols, rows, landSeed(), s.meadow ? 'meadow' : 'sea'), cols, 0, (x, y, ch) => { if (art[y]?.[x] !== undefined) art[y][x] = ch; });
+  return {vivarium: 1, generator: 1, biome, land: landSeed(), light: s.time ?? null, depth: s.depth, view: s.above ? 'above' : 'side',
+    plankton: s.plankton ?? 2, art: fishArt(), residents: population(), small: small(), critters: s.critters ?? {},
+    looks: choices(), dressed: dresses(), picture: art.map(r => r.join('').trimEnd())};
+}
+// takes only what ecosystem() could have written
+function restore(file) {
+  const e = file?.ecosystem ?? file;
+  if (e?.vivarium !== 1 || typeof e.land !== 'string' || !/^[ -~]{1,300}$/.test(e.land)) throw new Error('That is not a Vivarium ecosystem file.');
+  const counts = (from, most) => Object.fromEntries(Object.entries(most).flatMap(([k, m]) => Number.isInteger(from?.[k]) ? [[k, clamp(from[k], 0, m)]] : []));
+  const map = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  localStorage.setItem(DRESS, JSON.stringify(map(e.dressed)));
+  localStorage.setItem(LOOK, JSON.stringify(map(e.looks)));
+  chosen = null;
+  store({land: e.land, meadow: e.biome === 'meadow', above: e.view === 'above', time: HOURS[e.light] ? e.light : null,
+    depth: HOURS[e.depth] ? e.depth : 'sunlit', plankton: [0, 1, 2, 3].includes(e.plankton) ? e.plankton : 2, art: e.art === 'moss' ? 'moss' : 'shade',
+    residents: counts(e.residents, MOST_OF), small: counts(e.small, Object.fromEntries(Object.entries(SMALL).map(([k, v]) => [k, v[1]]))),
+    critters: counts(e.critters, Object.fromEntries(WILDLIFE.map(([k]) => [k, 12])))});
+}
+
 function depth(next) {
   if (next !== undefined) {
     localStorage.setItem(SAVED, JSON.stringify({...settings(), depth: next}));
@@ -1583,4 +1594,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, residents, set, focus, where, above, water, meadow, population, plankton, dress, colours, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, residents, set, focus, where, above, meadow, daytime, critters, small, land, fishArt, ecosystem, restore, population, plankton, dress, colours, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
