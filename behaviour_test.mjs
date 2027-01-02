@@ -46,7 +46,7 @@ function pond(seed) {
   };
   // each pond is its own page: the engine keeps the first copy it finds
   delete globalThis.aquarium;
-  new Function(code.replace("window.aquarium ??=", "globalThis.swimmers = () => tank.fish; globalThis.bake = bake; globalThis.sheet = sheet; window.aquarium ??="))();
+  new Function(code.replace("window.aquarium ??=", "globalThis.swimmers = () => tank.fish; globalThis.bake = bake; globalThis.sheet = sheet; globalThis.tank = () => tank; globalThis.drawMoon = drawMoon; window.aquarium ??="))();
   const api = window.aquarium;
   api.set(true);
   return { api, step: n => { for (let i = 0; i < n; i++) tick(); } };
@@ -312,6 +312,40 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   check("how many of each resident swim can be chosen", who === "blacktip,hammerhead,manta_ray,white,white,white");
   check("the whale shark has its own night style", api.looks("whale", 0).includes("stars") && !api.looks("white", 0).includes("stars"));
   check("each resident has its own id and card", new Set(api.residents().map(r => r.id)).size === 6 && api.resident("white2").wild === "white" && !api.resident("resident-manta").wild);
+}
+// the meadow: its own life, and a landscape grown from your first creature
+{
+  const look = seed => {
+    const { api } = pond(11);
+    localStorage.setItem("grotto-pond", "{}");
+    api.populate([{ id: seed, species: "koi", stage: 4 }]);
+    api.meadow(true);
+    const found = new Set();
+    for (let y = 4; y < H; y += 8) for (let x = 4; x < W; x += 8) { const id = api.at(x, y); if (id) found.add(id); }
+    return { found, land: JSON.stringify([tank().meadow.trees.map(t => t.x), tank().meadow.hills[0].top.slice(0, 40)]), api };
+  };
+  const a = look("one"), land = a.land;
+  check("the meadow has its own small life", a.found.size > 1 && [...a.found].every(id => id.startsWith("wild:")) && swimmers().length === 0);
+  check("its animals say where they are from", a.api.resident([...a.found][0]).home === "meadow");
+  check("the same record grows the same meadow", look("one").land === land);
+  check("another record grows another", look("two").land !== land);
+  const back = look("one").api;
+  back.meadow(false);
+  check("and the sea comes back", !back.meadow() && swimmers().length > 0);
+}
+// the moon shows its real phase: nothing lit when new, half on the right at first quarter, all when full
+{
+  pond(12);
+  const lit = phase => {
+    globalThis.grottoMoon = phase;
+    const at = [];
+    drawMoon({ put: (x, y, ch) => "@%#".includes(ch) && at.push(x) }, c => c, 0, 0, 4, 0);
+    delete globalThis.grottoMoon;
+    return at;
+  };
+  const full = lit(0.5), quarter = lit(0.25);
+  check("a new moon is dark and a full one whole", lit(0).length <= 4 && full.length > 100);
+  check("a first quarter is lit on the right", quarter.length < full.length * 0.6 && quarter.every(x => x >= 0) && lit(0.75).every(x => x <= 0));
 }
 // visitors: every one of them gets a turn, and none appears or turns in plain view
 for (const [layer, expect] of [["sunlit", 14], ["twilight", 5]]) {

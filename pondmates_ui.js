@@ -398,7 +398,7 @@ const WILD = {
   plankton: ['Plankton', 'Plankton drift with tides and currents; they cannot swim well enough to move against them.', 'https://oceanservice.noaa.gov/facts/plankton.html'],
 };
 // the small life has no record: a short card in the water beside it
-const WATERS = {reef: 'the reef', river: 'the river', pond: 'the pond', deep: 'the deep sea', cave: 'fresh water and caves'};
+const WATERS = {meadow: 'the meadow', reef: 'the reef', river: 'the river', pond: 'the pond', deep: 'the deep sea', cave: 'fresh water and caves'};
 function about(wild, x, y, home) {
   // a visitor has a name and where it is from; facts wait until each has a source
   const named = wild[0].toUpperCase() + wild.slice(1).replaceAll('-', ' ');
@@ -463,8 +463,10 @@ function listen() {
 }
 
 // phase of the real moon, counted in 29.53-day cycles from the new moon of 2000-01-06 18:14 UTC
-const moon = (now = Date.now()) => ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'][
-  Math.round((now - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530589 * 8) % 8];
+const moon = (now = Date.now()) => {
+  const p = (now - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530589 % 1, i = Math.round(p * 8) % 8;
+  return `${'🌑🌒🌓🌔🌕🌖🌗🌘'.match(/./gu)[i]} ${['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'][i]} · ${Math.round((1 - Math.cos(p * 2 * Math.PI)) * 50)}% lit`;
+};
 
 // one labelled row of choices; the one in force is pressed
 const choose = (label, options, at, set) => make('div', {className: 'pm-row', role: 'group', ariaLabel: label}, make('span', {textContent: label}), make('div', {className: 'pm-opts'},
@@ -476,25 +478,26 @@ const choose = (label, options, at, set) => make('div', {className: 'pm-row', ro
 
 // the places to visit: [key, name, how to show it]. A new biome is one more line here
 const biomes = pond => [
-  ['ocean', 'Ocean', () => pond.water('ocean')],
-  ['pond', 'Lily pond', () => { pond.water('pond'); pond.above(true); }], // seen from above only
+  ['ocean', 'Ocean', () => { pond.meadow?.(false); pond.water('ocean'); }],
+  ['pond', 'Lily pond', () => { pond.meadow?.(false); pond.water('pond'); pond.above(true); }], // seen from above only
+  ...(pond.meadow ? [['meadow', 'Meadow', () => pond.meadow(true)]] : []),
 ];
 function biomeRow(pond) {
-  const all = biomes(pond), at = pond.above?.() && pond.water() === 'pond' ? 'pond' : 'ocean';
+  const all = biomes(pond), at = pond.meadow?.() ? 'meadow' : pond.above?.() && pond.water() === 'pond' ? 'pond' : 'ocean';
   return choose('Biome', all.map(([key, name]) => [key, name]), at, key => all.find(b => b[0] === key)[2]());
 }
 
 // the tank's controls, first thing in the panel: what you are looking at, then how it looks
 function settings() {
-  const pond = host.pond, up = pond.above?.();
+  const pond = host.pond, up = pond.above?.(), dry = pond.meadow?.();
   const said = make('span', {className: 'sx-note', role: 'status', textContent: moon()});
   const tell = text => { said.textContent = [text, moon()].filter(Boolean).join(' · '); };
   const rows = [
     ...(pond.water ? [biomeRow(pond)] : []),
     // from the side there is only the sea, so leaving the view from above leaves the lily pond
-    ...(pond.above ? [choose('View', [[false, 'Side'], [true, 'Above']], up, on => { if (!on) pond.water?.('ocean'); pond.above(on); })] : []),
-    ...(!up && pond.depth ? [choose('Depth', Object.entries(DEPTHS).map(([k, [name, metres]]) => [k, name, metres]), pond.depth(), pond.depth)] : []),
-    ...(pond.plankton ? [choose('Plankton', [[0, 'None'], [1, 'Few'], [2, 'Some'], [3, 'Lots']], pond.plankton(), pond.plankton)] : []),
+    ...(pond.above && !dry ? [choose('View', [[false, 'Side'], [true, 'Above']], up, on => { if (!on) pond.water?.('ocean'); pond.above(on); })] : []),
+    ...(!up && !dry && pond.depth ? [choose('Depth', Object.entries(DEPTHS).map(([k, [name, metres]]) => [k, name, metres]), pond.depth(), pond.depth)] : []),
+    ...(pond.plankton ? [choose(dry ? 'Fireflies' : 'Plankton', [[0, 'None'], [1, 'Few'], [2, 'Some'], [3, 'Lots']], pond.plankton(), pond.plankton)] : []),
     ...sizes(),
     choose('Sound', [[false, 'Off'], [true, 'Water']], !!localStorage.getItem('grotto-sound'), sound),
   ];
@@ -651,8 +654,9 @@ function tiles() {
     make('div', {className: 'pm-tiles'}, ...yours, ...empty),
     form,
     make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
+    ...(host.pond.meadow?.() ? [make('p', {className: 'sx-note', textContent: 'The meadow has its own small life: click one, or tap near it. Your creatures wait in the water.'})] : []),
     make('h4', {textContent: 'Residents'}),
-    ...(host.pond.population ? [make('div', {className: 'pm-state'}, ...Object.entries(host.pond.population()).map(([kind, n]) =>
+    ...(host.pond.population && !host.pond.meadow?.() ? [make('div', {className: 'pm-state'}, ...Object.entries(host.pond.population()).map(([kind, n]) =>
       choose(RESIDENT_NAMES[kind], [[0, 'None'], [1, '1'], [2, '2'], [3, '3']], n, v => host.pond.population(kind, v))))] : []),
     make('div', {className: 'pm-tiles'}, ...others),
     make('p', {className: 'sx-note', textContent: 'Small schooling fish, sucker fish and plankton live here too: click them in the water.'})];

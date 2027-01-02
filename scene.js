@@ -28,6 +28,7 @@ const scene = {
   dress: (id, key, value) => window.aquarium?.dress?.(id, key, value) ?? {},
   colours: species => window.aquarium?.colours?.(species) ?? [],
   population: (species, n) => window.aquarium?.population?.(species, n) ?? {},
+  meadow: next => window.aquarium?.meadow?.(next) ?? false,
   water: next => window.aquarium?.water?.(next) ?? 'ocean',
   depth: next => window.aquarium?.depth?.(next) ?? 'sunlit',
   zoom: next => window.aquarium?.zoom?.(next) ?? 1,

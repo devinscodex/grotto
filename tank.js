@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.16'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.17'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -615,7 +615,8 @@ function settings() {
 const WATER = {dark: ['#0f4f63', '#08304a', '#051a2a'], light: ['#e4f4f6', '#cbe6ec', '#b4d4dd'],
   twilight: ['#0a2c48', '#061a2e', '#030d19'], midnight: ['#050d18', '#03070f', '#010308'],
   pondDark: ['#0d3b40', '#0a3038', '#07222c'], pondLight: ['#d9eee6', '#cbe4dc', '#bcd8d2'],
-  seaDark: ['#0b3a5e', '#072c4c', '#041c36'], seaLight: ['#d6ebf8', '#c3def1', '#aecfe8']};
+  seaDark: ['#0b3a5e', '#072c4c', '#041c36'], seaLight: ['#d6ebf8', '#c3def1', '#aecfe8'],
+  'meadow-day': HEAVEN.day, 'meadow-dusk': HEAVEN.dusk, 'meadow-night': HEAVEN.night};
 
 // colours on this theme's water; far: how deep in the haze, 0 near .. 1 gone
 function tinter(light, depth) {
@@ -676,7 +677,7 @@ const SET = [
   ['arch', 0.72, '#7d8a86', '#6f9a4a'], ['amphora', 0.84, '#b0683c'], ['rock-column', 0.9, '#6a7a92', '#8a9a5a'],
 ];
 function scenery(cols, rows, plain) {
-  const rnd = seeded('grotto' + new Date().toDateString());
+  const rnd = seeded('land' + landSeed()), roll = rnd() * 60;
   const far = [], near = [], plants = [];
   const floor = rows - 2;
   for (let x = 0; x < cols; x++) {
@@ -687,7 +688,7 @@ function scenery(cols, rows, plain) {
     if (dune || rnd() < 0.35) near.push([x, floor - 1, rnd() < 0.04 ? 'o' : dune ? ':=-+'[Math.floor(rnd() * 4)] : ".,_-"[Math.floor(rnd() * 4)], '#bda272']);
     // two ranges of far hills, soft all the way down
     for (const [tall, swell, ink] of [[0.16, 23, '#24566a'], [0.08, 11, '#2f7280']]) {
-      const hill = Math.round(rows * tall * (1 + 0.6 * Math.sin(x / swell + tall * 40) + 0.3 * Math.sin(x / (swell / 3))));
+      const hill = Math.round(rows * tall * (1 + 0.6 * Math.sin(x / swell + tall * 40 + roll) + 0.3 * Math.sin(x / (swell / 3) + roll * 3)));
       for (let y = floor - hill; y < floor; y++) {
         const depth = y - (floor - hill);
         if (depth < 2 || (x + 2 * y) % 3 === 0) far.push([x, y, depth === 0 ? '.' : depth < 3 ? ':' : ';', ink]);
@@ -763,6 +764,12 @@ function drawVisitor(t, v) {
 function makeTank(width, height, cw, light) {
   const cols = Math.ceil(width / cw), rows = Math.ceil(height / ROW);
   const {off} = settings();
+  if (settings().meadow) {
+    const tints = Object.fromEntries(Object.keys(HEAVEN).map(k => [k, tinter(false, 'meadow-' + k)]));
+    const cols = Math.ceil(width / cw), rows = Math.ceil(height / ROW);
+    return makeMeadow({width, height, cw, light: false, cols, rows, grid: screen(cols, rows), tints,
+      fish: [], eggs: [], visits: [], school: [], plankton: [], bubbles: [], time: 0, hour: clockHour(), splash: null, ripples: []}, landSeed(), settings().plankton ?? 2);
+  }
   const land = scenery(cols, rows, off.includes('Scenery'));
   // nobody's own creatures: a small cast, and a grown hammerhead that simply lives here
   const list = custom?.map(dressed).filter(c => c.species in ROOTED || SPECIES.some(k => k.key === c.species))
@@ -997,6 +1004,7 @@ function swim(t, f, dt) {
 function step(t, dt) {
   t.time += dt;
   t.hour = clockHour();
+  if (t.meadow) return stepMeadow(t, dt);
   for (const f of t.fish) swim(t, f, dt);
   for (const v of t.visits) travel(t, v, dt);
   for (const r of t.ripples) r.age += dt;
@@ -1094,6 +1102,7 @@ function lilies(t) {
 }
 
 function compose(t) {
+  if (t.meadow) return composeMeadow(t);
   const {grid, cols, rows, time, tint, land, light} = t;
   grid.clear();
   const night = !light && day(t.hour) < 0.5;
@@ -1103,8 +1112,13 @@ function compose(t) {
       const top = cols * (n + 0.3) / 5 + Math.sin(time * 0.2 + n * 2.1) * 5;
       for (let y = 2; y < rows * 0.7; y++)
         if ((y + n) % 2 === 0 || y < rows * 0.25)
-          grid.put(Math.round(top - y * 0.45), y, y < rows * 0.25 ? ':' : '.', tint('#8fe0ee', y < rows * 0.25 ? 0.55 : y < rows * 0.45 ? 0.7 : 0.82));
+          grid.put(Math.round(top - y * 0.45), y, y < rows * 0.25 ? ':' : '.', tint('#8fe0ee', Math.min(0.92, (y < rows * 0.25 ? 0.55 : y < rows * 0.45 ? 0.7 : 0.82) + (night ? 0.3 * (1 - moonlight()) : 0))));
     }
+  // the moon: seen up through the surface from the side, lying on it from above
+  if (cols > 40) {
+    if (t.pond) drawMoon(grid, tint, Math.round(cols * 0.8), Math.round(rows * 0.2), 4, night ? 0.15 : 0.6, time);
+    else drawMoon(grid, tint, Math.round(cols * 0.82), 7, 4, t.depth ? 0.5 : night ? 0.05 : 0.5, time);
+  }
   if (!t.pond) {
     // far things drift a little against the near ones
     const drift = Math.round(Math.sin(time * 0.05) * 3);
@@ -1182,7 +1196,7 @@ function draw() {
   const dpr = scale() * tank.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const water = ctx.createLinearGradient(0, 0, 0, tank.height);
-  WATER[tank.pond ? (tank.lily ? 'pond' : 'sea') + (tank.light ? 'Light' : 'Dark') : tank.depth || (tank.light ? 'light' : 'dark')].forEach((c, i) => water.addColorStop(i / 2, c));
+  WATER[tank.meadow ? 'meadow-' + skyKey(tank) : tank.pond ? (tank.lily ? 'pond' : 'sea') + (tank.light ? 'Light' : 'Dark') : tank.depth || (tank.light ? 'light' : 'dark')].forEach((c, i) => water.addColorStop(i / 2, c));
   ctx.fillStyle = water;
   ctx.fillRect(0, 0, tank.width, tank.height);
   compose(tank);
@@ -1324,6 +1338,7 @@ function at(clientX, clientY) {
   const p = local(clientX, clientY);
   if (!p || !custom) return null;
   const x = Math.floor(p.x / tank.cw), y = Math.floor(p.y / ROW);
+  if (tank.meadow) return meadowAt(tank, x, y);
   const under = (spot, id) => {
     const col = x - spot.left, row = y - spot.top - spot.lift(col);
     // a cell of grace round the outline, so small ones can be caught
@@ -1368,7 +1383,7 @@ function where(id) {
 
 // what a resident is, for a host that has no record of it
 function resident(id) {
-  if (id?.startsWith('wild:')) return {id, wild: id.slice(5), home: VISITORS[id.slice(5)]?.home};
+  if (id?.startsWith('wild:')) return {id, wild: id.slice(5), home: VISITORS[id.slice(5)]?.home ?? (MEADOW.eco[id.slice(5)] && 'meadow')};
   const spec = tank?.fish.find(f => f.spec.nobody && f.spec.id === id)?.spec;
   // a kind with no dex entry is described like a visitor
   return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true, ...(['blacktip', 'white', 'whale'].includes(spec.species) && {wild: spec.species})} : null;
@@ -1423,6 +1438,23 @@ function population(species, n, width = window.innerWidth) {
   }
   const told = settings().residents ?? {};
   return Object.fromEntries(Object.entries(RESIDENTS).map(([k, [, , usual]]) => [k, told[k] ?? (width < 600 ? 0 : usual)]));
+}
+// the meadow biome, on or off
+function meadow(next) {
+  if (next !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), meadow: next}));
+    build();
+  }
+  return !!settings().meadow;
+}
+// what your landscape grows from: your first creature's record, kept from then on so it never changes under you
+function landSeed() {
+  const {land} = settings(), first = custom?.[0];
+  if (land) return land;
+  if (!first) return 'grotto';
+  const seed = first.id + JSON.stringify(first.genome ?? '');
+  localStorage.setItem(SAVED, JSON.stringify({...settings(), land: seed}));
+  return seed;
 }
 // what lies under the view from above: 'ocean' or 'pond'
 function water(next) {
@@ -1493,6 +1525,7 @@ function ripple(clientX, clientY) {
   if (!p || !timer) return;
   if (tank.ripples.length >= 6) tank.ripples.shift();
   tank.ripples.push({x: p.x, y: p.y, age: 0});
+  if (tank.meadow) startle(tank, p.x / tank.cw, p.y / ROW);
   // shy ones flee for the first 2.5 s, curious ones look for 6
   tank.splash = {x: p.x, y: p.y, at: tank.time, until: tank.time + 6};
 }
@@ -1550,4 +1583,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, residents, set, focus, where, above, water, population, plankton, dress, colours, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, residents, set, focus, where, above, water, meadow, population, plankton, dress, colours, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
