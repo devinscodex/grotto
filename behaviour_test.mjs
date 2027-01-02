@@ -298,6 +298,17 @@ check("bold crosses open water most", water.bold.crossings > Math.max(...others(
   const sizes = [["hammerhead", 3], ["koi", 4], ["turtle", 3], ["manta_ray", 2], ["whale", 0]].map(([species, stage]) => bake({ id: "s" + species, species, stage }, stage, "s1", 1));
   check("every shaded side drawing has a body", sizes.every(a => a.width > 5 && a.height > 2 && a.cells.length > 20));
 }
+// the residents are the viewer's to choose
+{
+  const { api } = pond(10);
+  localStorage.setItem("grotto-pond", "{}");
+  api.populate([]);
+  api.population("white", 3); api.population("whale", 0); api.population("manta_ray", 1);
+  const who = api.residents().map(r => r.species).sort().join();
+  check("how many of each resident swim can be chosen", who === "blacktip,hammerhead,manta_ray,white,white,white");
+  check("the whale shark has its own night style", api.looks("whale", 0).includes("stars") && !api.looks("white", 0).includes("stars"));
+  check("each resident has its own id and card", new Set(api.residents().map(r => r.id)).size === 6 && api.resident("white2").wild === "white" && !api.resident("resident-manta").wild);
+}
 // visitors: every one of them gets a turn, and none appears or turns in plain view
 for (const [layer, expect] of [["sunlit", 14], ["twilight", 5]]) {
   const world = pond(8);

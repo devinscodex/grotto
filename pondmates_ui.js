@@ -88,7 +88,7 @@ const release = c => {
   send('release', {id: c.id});
 };
 // this one creature's art, stepped through whatever its kind has at this stage
-const ARTS = {shade: 'Shaded', line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic'};
+const ARTS = {shade: 'Shaded', line: 'Line', classic: 'Classic', over: 'Overhead', real: 'Realistic', stars: 'Starry'};
 const swaps = c => host.pond.draws(c.species) && host.pond.looks(c.species, c.level).length > 1;
 // below a young adult the Realistic drawing cannot be read, so the line one shows: say so
 const artName = c => `Art: ${ARTS[host.pond.look(c.id)]}${host.pond.look(c.id) === 'real' && c.level < 2 ? ' (line until grown)' : ''}`;
@@ -505,8 +505,8 @@ function settings() {
 
 // how it looks (age, size, colour) and whether it swims. Looks are only what is drawn: the hash and record stand
 function stateRows(id, species, level, c) {
-  const stages = data.dex[species]?.stages;
-  if (!host.pond.dress || !stages) return [];
+  const stages = data.dex[species]?.stages; // the sharks with no dex page have a size, and no ages
+  if (!host.pond.dress) return [];
   const now = host.pond.dress(id), set = key => value => host.pond.dress(id, key, value), own = [null, 'Own'];
   const named = name => name[0].toUpperCase() + name.slice(1);
   const colours = host.pond.colours(species).map(([value, name, ink]) => {
@@ -515,10 +515,14 @@ function stateRows(id, species, level, c) {
     dot.style.background = ink;
     return [value, make('span', {}, dot, named(name))];
   });
+  // the drawing styles this kind has at the age shown
+  const arts = host.pond.looks(species, now.stage ?? level);
+  const restyle = art => { host.pond.look(id, art); if (c) { c.art = art; keepArt(c, art); } };
   return [make('div', {className: 'pm-state'},
-    choose('Age', [own, ...stages.map((s, i) => [i, s.name])], now.stage ?? null, set('stage')),
+    ...(arts.length > 1 ? [choose('Art', arts.map(a => [a, ARTS[a]]), arts.includes(host.pond.look(id)) ? host.pond.look(id) : arts[0], restyle)] : []),
+    ...(stages ? [choose('Age', [own, ...stages.map((s, i) => [i, s.name])], now.stage ?? null, set('stage'))] : []),
     choose('Size', [own, [-1, 'Small'], [0, 'Medium'], [1, 'Large'], [2, 'Huge']], now.size ?? null, set('size')),
-    ...(colours.length ? [choose('Colour', [own, ...colours], now.colour ?? null, set('colour'))] : []),
+    ...(colours.length > 1 ? [choose('Colour', [own, ...colours], now.colour ?? null, set('colour'))] : []),
     ...(c ? [choose('State', [[false, 'Swimming'], [true, 'Resting', 'Out of the water but still yours']], !!c.resting, v => { if (v !== !!c.resting) rest(c); })] : []),
     make('small', {className: 'sx-note', textContent: 'Age, size and colour change only how it is drawn. Own is what its hash and growth gave it.'}))];
 }
@@ -610,7 +614,7 @@ function card(c, r) {
   if (c) return [back, ...stateRows(c.id, c.species, c.level, c), record(c)];
   if (r.wild) { // a kind with no dex page: a name, one sourced fact
     const [name, fact, href] = WILD[r.wild];
-    return [back, make('div', {className: 'pm-card'}, make('strong', {textContent: name}), make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}),
+    return [back, ...(r.nobody ? stateRows(r.id, r.species, r.level) : []), make('div', {className: 'pm-card'}, make('strong', {textContent: name}), make('div', {className: 'sx-note', textContent: 'A resident of the Grotto, not one of yours.'}),
       make('p', {textContent: fact}), make('a', {href, target: '_blank', rel: 'noopener', textContent: 'Source'}), make('div', {className: 'pm-actions'}, showMe(r.id)))];
   }
   const kind = data.dex[r.species];
@@ -619,6 +623,8 @@ function card(c, r) {
     make('div', {className: 'pm-actions'}, showMe(r.id), btn('Field guide', () => guide(r.species)),
       ...(swaps(r) ? [btn(artName(r), () => swapArt(r))] : [])))];
 }
+
+const RESIDENT_NAMES = {hammerhead: 'Hammer', blacktip: 'Blacktip', white: 'White', whale: 'Whale', koi: 'Koi', turtle: 'Turtle', manta_ray: 'Manta'};
 
 // every creature as a small picture: yours in their twelve places, then the residents
 function tiles() {
@@ -646,6 +652,8 @@ function tiles() {
     form,
     make('p', {className: 'sx-note', textContent: `${host.earn} Nothing is ever lost if you are away.`}),
     make('h4', {textContent: 'Residents'}),
+    ...(host.pond.population ? [make('div', {className: 'pm-state'}, ...Object.entries(host.pond.population()).map(([kind, n]) =>
+      choose(RESIDENT_NAMES[kind], [[0, 'None'], [1, '1'], [2, '2'], [3, '3']], n, v => host.pond.population(kind, v))))] : []),
     make('div', {className: 'pm-tiles'}, ...others),
     make('p', {className: 'sx-note', textContent: 'Small schooling fish, sucker fish and plankton live here too: click them in the water.'})];
 }

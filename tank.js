@@ -2,7 +2,7 @@
 // build.mjs) swapped as they swim; nothing is rotated. The same canvas is the pond behind the chats.
 // The host calls populate, at, ripple and pointer; no listeners of its own on the page's pointer.
 
-const VERSION = 'v4.14'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
+const VERSION = 'v4.15'; // shown in the Grotto; a host can compare it with the server's to spot a stale tab
 const FRAME_MS = 50;
 const FONT = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
 const ROW = 14; // px per text line
@@ -202,7 +202,7 @@ function learn(spec) {
 // Realistic frames: below a young adult the cells are too few to read, so those wear the line drawing
 const realOf = (species, stage) => REAL.art[`${species}.${stage}`];
 // the arts a species has at a life stage
-const looksFor = (species, stage) => [...(sideAt(species, stage) ? ['shade'] : []), 'line', ...(sheet[`${species}~.${stage}`] ? ['classic'] : []), ...(overAt(species, stage) ? ['over'] : []), ...(species === 'hammerhead' ? ['real'] : [])];
+const looksFor = (species, stage) => [...(sideAt(species, stage) ? ['shade'] : []), 'line', ...(sheet[`${species}~.${stage}`] ? ['classic'] : []), ...(overAt(species, stage) ? ['over'] : []), ...(species === 'hammerhead' ? ['real'] : []), ...(species === 'whale' ? ['stars'] : [])];
 
 // a Classic drawing has one pose: its tail end a row up or down makes the beat
 function wag(rows, lift) {
@@ -336,7 +336,7 @@ const SIDE = {
     fins: [[[0.31, -0.11], [0.43, -0.27], [0.49, -0.1]], [[0.28, 0.08], [0.48, 0.24], [0.4, 0.09]], [[0.7, -0.04], [0.76, -0.08], [0.79, -0.03]],
       [[0.86, -0.012], [1.04, -0.16], [0.94, 0]], [[0.86, 0.012], [1.03, 0.15], [0.94, 0]]]},
   whale: {eye: [0.035, 0.01],
-    body: [[0, 0.028, 0.03], [0.03, 0.062, 0.05], [0.2, 0.11, 0.09], [0.45, 0.105, 0.08], [0.7, 0.05, 0.04], [0.88, 0.017, 0.015]],
+    body: [[0, 0.052, 0.046], [0.04, 0.076, 0.062], [0.2, 0.11, 0.092], [0.45, 0.105, 0.08], [0.7, 0.05, 0.04], [0.88, 0.017, 0.015]],
     fins: [[[0.44, -0.1], [0.55, -0.2], [0.6, -0.08]], [[0.26, 0.07], [0.46, 0.2], [0.38, 0.07]], [[0.73, -0.035], [0.78, -0.07], [0.8, -0.03]],
       [[0.86, -0.012], [1.07, -0.17], [0.95, 0]], [[0.86, 0.012], [1.01, 0.1], [0.95, 0]]]},
   turtle: {eye: [0.035, -0.035],
@@ -350,7 +350,8 @@ const DEEP = 1.5;
 const sideAt = (species, stage) => !!SIDE[species] && overAt(species, stage);
 
 // `beat` is the tail's swing, -1..1; `squeeze` foreshortens it in a turn
-function profile(spec, stage, beat, face, squeeze) {
+// `stars` is the whale shark by night: a dim body, lit by its spots
+function profile(spec, stage, beat, face, squeeze, stars) {
   const kind = SIDE[spec.species], paint = paintFor(spec, stage);
   const len = overLength(spec, stage), girth = (spec.genome?.shape?.[1] ?? 1) > 1 ? 1.15 : 1;
   const map = new Map();
@@ -380,14 +381,29 @@ function profile(spec, stage, beat, face, squeeze) {
       let ink = paint(v > 0.35 && spec.species !== 'koi' ? 'w' : ' ', clamp(s, 0, 1), v);
       if (v < -0.4) ink = mix(ink, back, 0.12);
       const spot = spec.species === 'whale' && v < 0.25 && (Math.round(s * 44) + 2 * Math.round(v * 5)) % 5 === 0;
+      // pale bars between the rows of spots
+      const bar = spec.species === 'whale' && !spot && v < 0.1 && s > 0.14 && s < 0.74 && Math.round(s * 44) % 7 === 3;
       const plate = spec.species === 'turtle' && s > 0.24 && s < 0.82 && v < 0.2 && ((Math.round(s * 16) % 4 === 0) || Math.abs(v + 0.4) < 0.08);
       if (spot) ink = paint('a', s, v);
+      if (bar) ink = mix(ink, paint('a', s, v), 0.6);
       if (plate) ink = paint('a', s, v);
-      put(s, y, spot ? 'o' : shade(d * 0.68), ink);
+      if (stars) put(s, y, spot ? '*' : bar ? ':' : d > 0.72 ? ':' : '.', spot ? '#f4fbff' : mix(ink, back, d > 0.72 ? 0.2 : 0.55));
+      else put(s, y, spot ? 'o' : bar ? '|' : shade(d * 0.68), ink);
     }
   }
   // gill slits, then the eye
   if (spec.species !== 'koi' && spec.species !== 'turtle') for (const s of [0.2, 0.23, 0.26]) for (let y = -0.015; y <= 0.035; y += 4 / len) put(s, y, ':', mix(paint(' ', s, 0), back, 0.5));
+  const row = ROW / len / DEEP; // one line of text, in the outline's units
+  if (spec.species === 'white') {
+    // the open grin: two rows of teeth with dark gum between them
+    for (let s = 0.035; s <= 0.17; s += CW / len / squeeze) {
+      const tooth = Math.round((s * len * squeeze) / CW) % 2;
+      put(s, 0.035, tooth ? 'V' : 'v', '#ffffff');
+      put(s, 0.035 + row, tooth ? '^' : ' ', '#f2e6e0');
+    }
+    put(0.18, 0.035, '<', '#8a2f38');
+  }
+  if (spec.species === 'whale') for (let s = 0.002; s <= 0.085; s += CW / len / squeeze) put(s, 0.018, '=', '#14283c');
   put(kind.eye[0], kind.eye[1], '@', paint('e', kind.eye[0], 0));
   if (spec.genome?.crest) put(0.2, -edge(0.2, 1) - ROW / len / DEEP, spec.genome.crest, mix(paint('f', 0.2, 0), '#ffffff', 0.5));
   if (spec.genome?.tail) put(1.1, 0, spec.genome.tail, paint('f', 1, 0));
@@ -421,11 +437,11 @@ const baked = new Map();
 // cells: [column, row, char, colour]; a blank inside the outline hides what is behind it (colour null)
 function bake(spec, stage, frame, face) {
   const art = looksFor(spec.species, stage).includes(look(spec.id)) ? look(spec.id) : 'line';
-  if (art === 'shade') {
-    const key = ['shade', spec.id, stage, frame, face, spec.variety, spec.skin, spec.fit, JSON.stringify(spec.genome)].join('|');
+  if (art === 'shade' || art === 'stars') {
+    const key = [art, spec.id, stage, frame, face, spec.variety, spec.skin, spec.fit, JSON.stringify(spec.genome)].join('|');
     if (!baked.has(key)) {
       if (baked.size > 600) baked.clear();
-      baked.set(key, profile(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, face, {t0: 0.72, t1: 0.5}[frame] ?? 1));
+      baked.set(key, profile(spec, stage, {s0: 1, s2: -1}[frame] ?? 0, face, {t0: 0.72, t1: 0.5}[frame] ?? 1, art === 'stars'));
     }
     return baked.get(key);
   }
@@ -593,10 +609,10 @@ function screen(cols, rows) {
   };
 }
 
-// the set pieces, left to right: a pond corner, a gravel river bed, a reef, then the grotto with its arch.
+// the sea's set pieces, left to right: weed and wreckage, a gravel bed, a reef, then the grotto with its arch.
 // [piece, how far across, colour, colour of its top rows]
 const SET = [
-  ['reeds', 0.03, '#7f9a58', '#a8702e'], ['kelp', 0.11, '#3f8a4a'], ['driftwood', 0.16, '#8f8a6a'],
+  ['kelp', 0.04, '#3f8a4a'], ['kelp', 0.11, '#3f8a4a'], ['driftwood', 0.16, '#8f8a6a'],
   ['gravel-band', 0.27, '#8f9486'], ['boulder-stack', 0.35, '#6fa6a2'],
   ['coral-fan', 0.47, '#d9703c'], ['coral-branch', 0.54, '#d87aa8'], ['coral-tube', 0.61, '#cda83c'],
   ['arch', 0.72, '#7d8a86', '#6f9a4a'], ['amphora', 0.84, '#b0683c'], ['rock-column', 0.9, '#6a7a92', '#8a9a5a'],
@@ -606,11 +622,19 @@ function scenery(cols, rows, plain) {
   const far = [], near = [], plants = [];
   const floor = rows - 2;
   for (let x = 0; x < cols; x++) {
-    near.push([x, rows - 1, '.:;,'[Math.floor(rnd() * 4)], '#8a7650']);
-    if (rnd() < 0.4) near.push([x, floor, ".,_-' "[Math.floor(rnd() * 6)], '#b89c68']);
-    const hill = Math.round(rows * 0.11 * (1 + 0.6 * Math.sin(x / 17) + 0.4 * Math.sin(x / 6.3)));
-    far.push([x, floor - hill + 1, x % 3 ? '.' : '^', '#3f8494']);
-    if (rnd() < 0.05) far.push([x, floor - Math.floor(rnd() * hill), rnd() < 0.5 ? ':' : '.', '#2c6a7c']);
+    // packed sand: heavy at the bottom, loose grains and the odd pebble on top, rising in low dunes
+    const dune = Math.sin(x / 9) + 0.6 * Math.sin(x / 3.7) > 0.5;
+    near.push([x, rows - 1, '%#%#*'[Math.floor(rnd() * 5)], '#7d6a48']);
+    near.push([x, floor, '#*=+%:'[Math.floor(rnd() * 6)], '#9c8558']);
+    if (dune || rnd() < 0.35) near.push([x, floor - 1, rnd() < 0.04 ? 'o' : dune ? ':=-+'[Math.floor(rnd() * 4)] : ".,_-"[Math.floor(rnd() * 4)], '#bda272']);
+    // two ranges of far hills, soft all the way down
+    for (const [tall, swell, ink] of [[0.16, 23, '#24566a'], [0.08, 11, '#2f7280']]) {
+      const hill = Math.round(rows * tall * (1 + 0.6 * Math.sin(x / swell + tall * 40) + 0.3 * Math.sin(x / (swell / 3))));
+      for (let y = floor - hill; y < floor; y++) {
+        const depth = y - (floor - hill);
+        if (depth < 2 || (x + 2 * y) % 3 === 0) far.push([x, y, depth === 0 ? '.' : depth < 3 ? ':' : ';', ink]);
+      }
+    }
   }
   if (plain) return {far: [], near, plants, pieces: [], cover: {x: 0.5, y: 0.9}};
   // each stands on the floor, nudged by the day; a narrow screen keeps the arch alone
@@ -619,11 +643,6 @@ function scenery(cols, rows, plain) {
     const x = Math.max(0, Math.min(cols - wide, Math.round(cols * across) + Math.floor(rnd() * 5) - 2));
     return {name, art, wide, x, y: floor - art[0].length + 1, ink, top, phase: rnd() * 6};
   });
-  if (cols >= 80) {
-    // lily pads ride the surface over the pond corner
-    const art = LAND.lilypads;
-    pieces.push({name: 'lilypads', art, wide: 9, x: Math.round(cols * 0.2), y: 1, ink: '#5fa862', phase: 0});
-  }
   for (let x = 2; x < cols; x += 14 + Math.floor(rnd() * 20))
     if (!pieces.some(p => x > p.x - 3 && x < p.x + p.wide + 2))
       plants.push({x, tall: 2 + Math.floor(rnd() * Math.max(2, rows * 0.09)), pair: ['()', '{}', '/\\', 'Y|'][Math.floor(rnd() * 4)],
@@ -692,9 +711,11 @@ function makeTank(width, height, cw, light) {
     ?? ['koi', 'koi', 'koi', 'jellyfish'].map((species, i) => ({id: 'pond' + i, species}));
   const pond = !!settings().above; // seen from above
   const lily = pond && settings().water === 'pond'; // open ocean unless the lily pond is picked
-  // the residents are sharks, small to huge; 'resident' is the brown hammerhead
-  const resident = width < 600 ? [] : [['resident', 'hammerhead', 2], ['blacktip', 'blacktip', 0], ['white', 'white', 0], ['whale', 'whale', 0]]
-    .map(([id, species, stage]) => dressed({id, species, stage, nobody: true}));
+  // nobody's own; how many of each is the viewer's choice, and a narrow screen starts with none
+  const resident = Object.entries(population(undefined, undefined, width)).flatMap(([species, n]) => {
+    const [id, stage] = RESIDENTS[species];
+    return Array.from({length: n}, (_, i) => dressed({id: i ? id + (i + 1) : id, species, stage, nobody: true}));
+  });
   const moving = [...resident, ...list.filter(c => !isStill(c))];
   const fish = moving.map((spec, i) => newSwimmer(spec, width, height, i, moving.length));
   // everyone keeps a depth of its own, spread top to bottom in an order its genome and temperament decide
@@ -1291,7 +1312,7 @@ function resident(id) {
   if (id?.startsWith('wild:')) return {id, wild: id.slice(5), home: VISITORS[id.slice(5)]?.home};
   const spec = tank?.fish.find(f => f.spec.nobody && f.spec.id === id)?.spec;
   // a kind with no dex entry is described like a visitor
-  return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true, ...(spec.species !== 'hammerhead' && {wild: spec.species})} : null;
+  return spec ? {id, species: spec.species, level: stageOf(spec), nobody: true, ...(['blacktip', 'white', 'whale'].includes(spec.species) && {wild: spec.species})} : null;
 }
 
 // who is passing through right now, and which way each is headed
@@ -1332,6 +1353,18 @@ function dress(id, key, value) {
 const colours = species => species === 'koi' ? BREEDS.map(k => [k, k])
   : species === 'hammerhead' ? Object.entries(SHARKS).map(([k, v]) => [k, k, v[0]])
     : (SKINS[species] ?? []).map((v, i) => [i, `${i + 1}`, v[0]]);
+// who lives here besides your own: [id, stage, how many unless told otherwise]. 'resident' is the brown hammerhead
+const RESIDENTS = {hammerhead: ['resident', 2, 1], blacktip: ['blacktip', 0, 1], white: ['white', 0, 1], whale: ['whale', 0, 1],
+  koi: ['resident-koi', 4, 0], turtle: ['resident-turtle', 3, 0], manta_ray: ['resident-manta', 2, 0]};
+// how many of each kind live here, up to three; with a kind and a number, sets it
+function population(species, n, width = window.innerWidth) {
+  if (species !== undefined) {
+    localStorage.setItem(SAVED, JSON.stringify({...settings(), residents: {...settings().residents, [species]: n}}));
+    build();
+  }
+  const told = settings().residents ?? {};
+  return Object.fromEntries(Object.entries(RESIDENTS).map(([k, [, , usual]]) => [k, told[k] ?? (width < 600 ? 0 : usual)]));
+}
 // what lies under the view from above: 'ocean' or 'pond'
 function water(next) {
   if (next !== undefined) {
@@ -1458,4 +1491,4 @@ function populate(list) {
 }
 
 // the page and the Grotto can each load this file; the first copy keeps the one canvas
-window.aquarium ??= {version: VERSION, residents, set, focus, where, above, water, plankton, dress, colours, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
+window.aquarium ??= {version: VERSION, residents, set, focus, where, above, water, population, plankton, dress, colours, depth, visiting, zoom, populate, portrait, pointer, at, resident, ripple, doing, look, looks: (species, stage) => looksFor(species, stageOf({species, stage})), drawing: takeDrawing, species: SPECIES};
